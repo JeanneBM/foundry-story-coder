@@ -339,6 +339,34 @@ class LoopTests(unittest.TestCase):
                 sc.implement(root, root / "out", story(), "claude")
         agent.assert_not_called()
 
+    def test_api_adapter_uses_the_same_verification_and_publication_gates(self):
+        from automation import codex_api
+        root, coder, results = self.run_loop([(True, "STORY_TESTS_PASSED count=3\n"),
+                                            (True, "STORY_TESTS_PASSED count=4\n")])
+        generated = {"files": [{"path": "src/app.py", "content": "new\n"},
+                              {"path": "tests/test_new.py", "content": "new test\n"}],
+                     "diagnostics": {"usage": {"input_tokens": 30, "output_tokens": 10}}}
+        with patch.object(sc.subprocess, "run"), patch.object(sc, "run_agent") as cli, \
+             patch.object(codex_api, "request_changes", return_value=generated) as api, \
+             patch.object(sc, "test_candidate", side_effect=lambda *a: next(results)):
+            value = sc.implement(root, root / "out", story(), "codex-api")
+        cli.assert_not_called()
+        api.assert_called_once()
+        self.assertEqual(value["engine"], "codex-api")
+        self.assertEqual((root / "src/app.py").read_text(), "old\n")
+        run = json.loads((root / "out/run.json").read_text())
+        self.assertEqual(run["status"], "verified")
+        self.assertEqual(run["model_limits"]["max_output_tokens_per_request"], 4096)
+        self.assertEqual(run["reported_model_usage"]["output_tokens"], 10)
+
+    def test_failed_api_baseline_still_prevents_inference(self):
+        from automation import codex_api
+        root, coder, results = self.run_loop([(False, "baseline failed")])
+        with patch.object(sc.subprocess, "run"), patch.object(codex_api, "request_changes") as api, \
+             patch.object(sc, "test_candidate", side_effect=lambda *a: next(results)), self.assertRaises(ValueError):
+            sc.implement(root, root / "out", story(), "codex-api")
+        api.assert_not_called()
+
     def test_missing_foundry_configuration_prevents_docker_access(self):
         root, coder, results = self.run_loop([])
         with patch.dict(os.environ, {"FOUNDRY_API_KEY": ""}), patch.object(sc.subprocess, "run") as docker:

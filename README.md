@@ -2,13 +2,13 @@
 
 [![CI](https://github.com/JeanneBM/foundry-story-coder/actions/workflows/ci.yml/badge.svg)](https://github.com/JeanneBM/foundry-story-coder/actions/workflows/ci.yml)
 
-Implement a Jira user story in its target repository using **Claude Code or Codex with a model deployed in Microsoft Foundry**, then open a tested draft pull request.
+Turn a user story into a tested draft pull request using a **Codex model deployed in Microsoft Foundry**. The default MVP adapter calls the Responses API directly with source snapshots and validates the returned file changes. Optional Codex CLI and Claude Code adapters are also included.
 
 ## MVP workflow
 
 1. Read the story from Jira Cloud or a version-controlled YAML file.
 2. Check that the story targets this repository and that baseline tests pass.
-3. Run the selected coding CLI in an isolated workspace.
+3. Send the story and bounded source snapshots to the Codex deployment; validate the returned file changes before applying them to a disposable candidate.
 4. Verify existing tests, new agent-written tests, and the story's trusted acceptance suite when one is present.
 5. Give failing test results back to the coding agent for up to two repairs.
 6. Revalidate the changes in a separate publishing job and create a draft PR.
@@ -23,7 +23,7 @@ Configure one engine using the settings in [Configuration](docs/configuration.md
 | --- | --- |
 | Source | `file` |
 | Story | `stories/DEMO-1.yaml` |
-| Engine | `claude` or `codex` |
+| Engine | `codex-api` |
 | Branch | `main` |
 
 The workflow calls the selected Foundry deployment, generates code, runs the checks, and creates the PR. For Jira, use `source=jira` and the issue key, or trigger it through `jira-story-ready`.
@@ -45,16 +45,18 @@ Other stories may supply a suite under `acceptance/STORY-KEY/`. When none exists
 | `verified-story/report.md` | PR description with verification results |
 | Draft PR | Proposed implementation on a separate branch |
 
+The default adapter permits at most three API requests, each capped at 4096 output tokens and 32 KB of request JSON. It has no automatic HTTP retries. These are request/token bounds, not a currency spending cap.
+
 An unsuccessful implementation produces no publishable change bundle. Production publication rejects bundles marked as deterministic offline runs.
 
 ## Verification status
 
-CI runs unit tests and exercises the real container pipeline with deterministic coding stand-ins, including rejecting the unchanged application and checking both CLI adapters. This is infrastructure verification, not a live model implementation.
+CI runs unit tests and exercises the real container pipeline with deterministic coding stand-ins, including rejecting the unchanged application, checking both CLI adapters, and verifying the direct API adapter with a mocked transport. This is infrastructure verification, not a live model implementation.
 
-A bounded live Responses probe succeeded with HTTP 200. The latest full coding run
-completed a model turn but returned `needs_clarification`; it created no application PR.
-This version supplies explicit editing-tool metadata for the deployment alias and adds
-a real-CLI/local-API regression check. A successful live implementation remains
+A bounded live Responses probe succeeded with HTTP 200. Full Codex CLI runs have
+returned `needs_clarification`, including the run after fixing its missing edit-tool
+profile. The direct `codex-api` implementation is covered offline and awaits its
+first live implementation run. A successful live story-to-PR implementation remains
 unverified. Jira connectivity is separately pending a Jira instance. See
 [validation evidence](VALIDATION.md) for the recorded checks.
 

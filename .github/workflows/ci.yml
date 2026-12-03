@@ -53,7 +53,7 @@ jobs:
         run: |
           docker run --rm foundry-story-agent:local claude --version
           docker run --rm foundry-story-agent:local codex --version
-      - name: Exercise coding, container tests and publication bundle for both engines
+      - name: Exercise coding, container tests and publication bundle for all engines
         env:
           STORY_CODEX_BIN: ''
           STORY_CODEX_SCHEMA: ''
