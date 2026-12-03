@@ -317,7 +317,7 @@ blocked/execution_error. Do not include source code, credentials or logs in the 
 USER STORY (JSON):\n""" + json.dumps(story, ensure_ascii=False) + "\nPREVIOUS TEST RESULT:\n" + feedback
 
 
-def agent_container(candidate, name):
+def agent_container(candidate, name, engine="claude"):
     command = ["docker", "run", "--rm", "-i", "--name", name, "--read-only",
                "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
                "--pids-limit", "128", "--memory", "2g", "--cpus", "2",
@@ -326,6 +326,13 @@ def agent_container(candidate, name):
                "--tmpfs", "/home/node:rw,nosuid,size=128m,mode=1777",
                "--mount", f"type=bind,src={candidate},dst=/work", "--workdir", "/work",
                "--mount", f"type=bind,src={RESULT_SCHEMA.resolve()},dst=/agent-result.schema.json,readonly"]
+    if engine == "codex":
+        # Docker's default profiles block the unprivileged user/mount namespace
+        # operations needed by Codex's inner Bubblewrap sandbox. The outer
+        # filesystem remains read-only, capabilities stay dropped, and the
+        # mandatory native workspace sandbox enforces tool access. Never use
+        # privileged containers or disable the Codex sandbox.
+        command += ["--security-opt", "seccomp=unconfined", "--security-opt", "apparmor=unconfined"]
     return command
 
 
@@ -367,13 +374,17 @@ def parse_agent_result(engine, output):
 def probe_codex_runtime(candidate):
     """Test the actual CLI's workspace sandbox without credentials or a model."""
     name = f"story-sandbox-probe-{os.getpid()}"
-    command = agent_container(candidate, name) + ["--network", "none",
+    command = agent_container(candidate, name, "codex") + ["--network", "none",
         os.environ.get("STORY_AGENT_IMAGE", "foundry-story-agent:local"),
         "codex", "sandbox", "linux", "-c", 'sandbox_mode="workspace-write"', "--", "sh", "-c",
-        'printf probe > .sandbox-probe && test "$(cat .sandbox-probe)" = probe && rm .sandbox-probe']
+        'printf probe > .sandbox-probe && test "$(cat .sandbox-probe)" = probe && rm .sandbox-probe '
+        '&& if (printf forbidden > /home/node/outside-workspace-probe) 2>/dev/null; then exit 90; fi']
     try:
         code, output = process(command, candidate, timeout=30)
         if code:
+            # This probe receives no credentials, model responses or repository
+            # contents. Its bounded runtime diagnostics are safe to display.
+            print("Codex sandbox capability probe failed:\n" + output[:2000], flush=True)
             raise AgentFailure(failure_category(output))
     finally:
         subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
@@ -383,7 +394,7 @@ def run_agent(engine, candidate, prompt):
     environment = agent_environment(engine)
     image = os.environ.get("STORY_AGENT_IMAGE", "foundry-story-agent:local")
     name = f"story-agent-{os.getpid()}"
-    command = agent_container(candidate, name)
+    command = agent_container(candidate, name, engine)
     # Do not forward the host environment wholesale. Docker supplies the image's
     # HOME and PATH. Only the chosen provider's variables cross this boundary.
     for key in environment:

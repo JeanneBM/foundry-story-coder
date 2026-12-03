@@ -229,6 +229,15 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(category, "sandbox_unavailable")
         self.assertNotIn("secret-value", category)
 
+    def test_codex_container_keeps_filesystem_and_capability_boundaries(self):
+        command = sc.agent_container(Path("/tmp/work"), "probe", "codex")
+        self.assertIn("--read-only", command)
+        self.assertEqual(command[command.index("--cap-drop") + 1], "ALL")
+        self.assertIn("no-new-privileges", command)
+        self.assertNotIn("--privileged", command)
+        self.assertNotIn("--cap-add", command)
+        self.assertNotIn("seccomp=unconfined", sc.agent_container(Path("/tmp/work"), "probe", "claude"))
+
 
 class LoopTests(unittest.TestCase):
     def setUp(self):
