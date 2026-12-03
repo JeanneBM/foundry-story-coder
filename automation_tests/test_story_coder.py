@@ -167,6 +167,16 @@ class EngineTests(unittest.TestCase):
         self.assertNotIn("ANTHROPIC_FOUNDRY_API_KEY", environment)
         self.assertNotIn("GH_TOKEN", environment)
 
+    def test_engine_deployments_do_not_fall_back_to_each_other(self):
+        with patch.dict(os.environ, {**self.env, "FOUNDRY_CODEX_DEPLOYMENT": "", "FOUNDRY_CLAUDE_DEPLOYMENT": "claude-live"}):
+            self.assertEqual(sc.deployment_name("claude"), "claude-live")
+            with self.assertRaises(ValueError):
+                sc.deployment_name("codex")
+
+    def test_engine_specific_key_is_used(self):
+        with patch.dict(os.environ, {**self.env, "FOUNDRY_CODEX_API_KEY": "dedicated"}):
+            self.assertEqual(sc.agent_environment("codex")["FOUNDRY_API_KEY"], "dedicated")
+
     def test_empty_or_ambiguous_test_result_is_rejected(self):
         self.assertEqual(sc.completed_test_count("exit zero but no tests"), 0)
         self.assertEqual(sc.completed_test_count("STORY_TESTS_PASSED count=3\n"), 3)
@@ -246,6 +256,10 @@ class LoopTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sc.implement(root, root / "out", story(), "claude")
         docker.assert_not_called()
+        run = json.loads((root / "out/run.json").read_text())
+        self.assertEqual(run["status"], "failed")
+        self.assertEqual(run["failure_stage"], "preflight")
+        self.assertNotIn("fake-foundry", json.dumps(run))
 
     def test_new_file_without_discovered_tests_does_not_pass(self):
         root, coder, results = self.run_loop([(True, "STORY_TESTS_PASSED count=3\n")] * 4)
@@ -254,6 +268,42 @@ class LoopTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sc.implement(root, root / "out", story(), "claude")
         self.assertFalse((root / "out/changes.json").exists())
+
+    def test_failed_acceptance_suite_blocks_publication(self):
+        root, coder, results = self.run_loop([(True, "STORY_TESTS_PASSED count=3\n")] + [(False, "acceptance failed")] * 3)
+        suite = root / "acceptance/APP-123"
+        suite.mkdir(parents=True)
+        (suite / "test_acceptance.py").write_text("# Trusted acceptance test\n")
+        with patch.object(sc.subprocess, "run"), patch.object(sc, "run_agent", side_effect=coder), \
+             patch.object(sc, "test_candidate", side_effect=lambda *a: next(results)) as tests:
+            with self.assertRaises(ValueError):
+                sc.implement(root, root / "out", story(), "claude")
+        self.assertEqual(tests.call_args.args[3], suite.resolve())
+        self.assertFalse((root / "out/changes.json").exists())
+        self.assertEqual(json.loads((root / "out/run.json").read_text())["status"], "failed")
+
+
+class AcceptanceTests(unittest.TestCase):
+    def test_trusted_acceptance_path_rejects_symlinks(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "acceptance").mkdir()
+            (root / "acceptance/APP-123").symlink_to("/tmp")
+            with self.assertRaises(ValueError):
+                sc.acceptance_suite(root, "APP-123")
+
+    def test_missing_acceptance_suite_is_explicit(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            self.assertIsNone(sc.acceptance_suite(Path(temporary), "APP-123"))
+
+    def test_live_publication_rejects_offline_bundles(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary)
+            (path / "changes.json").write_text(json.dumps({**bundle(), "execution_kind": "offline"}))
+            with patch.dict(os.environ, {"GITHUB_REPOSITORY": "JeanneBM/example"}), \
+                 patch("sys.argv", ["story_coder", "apply", "--output", str(path), "--require-live"]):
+                with self.assertRaisesRegex(ValueError, "live coding run"):
+                    sc.main()
 
 
 if __name__ == "__main__":

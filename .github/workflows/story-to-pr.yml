@@ -6,11 +6,11 @@ on:
       source:
         description: Story source
         type: choice
-        options: [fixture, jira]
-        default: fixture
+        options: [file, jira]
+        default: file
         required: true
       story:
-        description: Fixture path (stories/DEMO-1.yaml) or Jira key (APP-123)
+        description: Story file (stories/DEMO-1.yaml) or Jira key (APP-123)
         type: string
         default: stories/DEMO-1.yaml
         required: true
@@ -44,6 +44,7 @@ jobs:
       STORY_SOURCE: ${{ inputs.source || 'jira' }}
       STORY_INPUT: ${{ inputs.story || github.event.client_payload.story_key }}
       STORY_ENGINE: ${{ inputs.engine || vars.STORY_CODING_ENGINE || 'claude' }}
+      STORY_RUN_KIND: live
     steps:
       - uses: actions/checkout@v4
         with:
@@ -67,9 +68,12 @@ jobs:
           # Foundry credentials are separate from Jira; only the model credential
           # is forwarded into the coding container.
           FOUNDRY_API_KEY: ${{ secrets.FOUNDRY_API_KEY }}
+          FOUNDRY_CLAUDE_API_KEY: ${{ secrets.FOUNDRY_CLAUDE_API_KEY }}
+          FOUNDRY_CODEX_API_KEY: ${{ secrets.FOUNDRY_CODEX_API_KEY }}
           FOUNDRY_RESOURCE: ${{ vars.FOUNDRY_RESOURCE }}
           FOUNDRY_OPENAI_BASE_URL: ${{ vars.FOUNDRY_OPENAI_BASE_URL }}
-          FOUNDRY_MODEL: ${{ env.STORY_ENGINE == 'codex' && vars.FOUNDRY_CODEX_DEPLOYMENT || vars.FOUNDRY_CLAUDE_DEPLOYMENT }}
+          FOUNDRY_CLAUDE_DEPLOYMENT: ${{ vars.FOUNDRY_CLAUDE_DEPLOYMENT }}
+          FOUNDRY_CODEX_DEPLOYMENT: ${{ vars.FOUNDRY_CODEX_DEPLOYMENT }}
           JIRA_BASE_URL: ${{ vars.JIRA_BASE_URL }}
           JIRA_REPOSITORY_FIELD: ${{ vars.JIRA_REPOSITORY_FIELD }}
           JIRA_ACCEPTANCE_FIELD: ${{ vars.JIRA_ACCEPTANCE_FIELD }}
@@ -81,6 +85,14 @@ jobs:
           --story "$STORY_INPUT"
           --engine "$STORY_ENGINE"
           --output "$RUNNER_TEMP/story-output"
+      - name: Store execution status
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: story-execution
+          path: ${{ runner.temp }}/story-output/run.json
+          retention-days: 7
+          if-no-files-found: ignore
       - name: Store verified change bundle
         uses: actions/upload-artifact@v4
         with:
@@ -113,6 +125,7 @@ jobs:
         id: apply
         run: >-
           python automation/story_coder.py apply
+          --require-live
           --output "$RUNNER_TEMP/story-output"
       - name: Publish draft pull request
         env:

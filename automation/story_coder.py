@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -192,14 +193,17 @@ def process(command, cwd, env=None, stdin=None, timeout=600, separate_stderr=Fal
             proc.wait()
 
 
-def test_candidate(candidate, harness, image):
+def test_candidate(candidate, harness, image, acceptance=None):
     name = f"story-tests-{os.getpid()}"
     command = ["docker", "run", "--rm", "--name", name, "--network", "none", "--read-only",
                "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
                "--pids-limit", "64", "--memory", "512m", "--cpus", "1", "--user", "65534:65534",
                "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m", "--mount", f"type=bind,src={candidate},dst=/work,readonly",
                "--mount", f"type=bind,src={harness},dst=/runner.py,readonly", "--workdir", "/work",
-               "--env", "PYTHONDONTWRITEBYTECODE=1", image, "python", "-I", "/runner.py"]
+               "--env", "PYTHONDONTWRITEBYTECODE=1"]
+    if acceptance is not None:
+        command += ["--mount", f"type=bind,src={acceptance},dst=/acceptance,readonly"]
+    command += [image, "python", "-I", "/runner.py"]
     try:
         code, log = process(command, candidate, timeout=120)
     finally:
@@ -207,11 +211,13 @@ def test_candidate(candidate, harness, image):
     # The marker catches e.g. sys.exit(0) during test discovery; it is not proof
     # against deliberately malicious Python running inside the test process.
     passed = code == 0 and completed_test_count(log) > 0
+    if acceptance is not None:
+        passed = passed and completed_test_count(log, "STORY_ACCEPTANCE_PASSED") > 0
     return passed, log[-24_000:]
 
 
-def completed_test_count(log):
-    matches = re.findall(r"^STORY_TESTS_PASSED count=([0-9]+)$", log, re.MULTILINE)
+def completed_test_count(log, marker="STORY_TESTS_PASSED"):
+    matches = re.findall(r"^" + re.escape(marker) + r" count=([0-9]+)$", log, re.MULTILINE)
     return int(matches[-1]) if len(matches) == 1 else 0
 
 
@@ -219,8 +225,10 @@ def agent_environment(engine):
     # Never inherit GitHub/Jira tokens, proxy credentials, or the user's shell env.
     env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "TMPDIR", "SYSTEMROOT") if k in os.environ}
     env["CI"] = "true"
-    key = required("FOUNDRY_API_KEY")
-    model = required("FOUNDRY_MODEL")
+    if engine not in {"claude", "codex"}:
+        raise ValueError("Unsupported coding engine")
+    key = os.environ.get(f"FOUNDRY_{engine.upper()}_API_KEY") or required("FOUNDRY_API_KEY")
+    model = deployment_name(engine)
     if engine == "claude":
         resource = required("FOUNDRY_RESOURCE")
         if not re.fullmatch(r"[a-zA-Z0-9-]+", resource):
@@ -234,8 +242,17 @@ def agent_environment(engine):
     return env
 
 
+def deployment_name(engine):
+    name = os.environ.get(f"FOUNDRY_{engine.upper()}_DEPLOYMENT")
+    if name is not None:
+        if not name.strip():
+            raise ValueError(f"Missing configuration: FOUNDRY_{engine.upper()}_DEPLOYMENT")
+        return name.strip()
+    return required("FOUNDRY_MODEL")
+
+
 def agent_command(engine):
-    model = required("FOUNDRY_MODEL")
+    model = deployment_name(engine)
     if engine == "claude":
         return ["claude", "-p", "--model", model, "--output-format", "json", "--max-turns", "20",
                 "--permission-mode", "acceptEdits", "--tools", "Read,Edit,Write,Glob,Grep",
@@ -309,15 +326,52 @@ def run_agent(engine, candidate, prompt):
     return output
 
 
+def acceptance_suite(root, key):
+    if not KEY.fullmatch(key):
+        raise ValueError("Invalid acceptance story key")
+    path = root / "acceptance" / key
+    if not path.exists():
+        return None
+    if not path.is_dir() or any(p.is_symlink() for p in (path, *path.parents)):
+        raise ValueError("Invalid acceptance suite path")
+    if any(p.is_symlink() for p in path.rglob("*")):
+        raise ValueError("Acceptance symlinks are disabled")
+    if not list(path.glob("test_*.py")):
+        raise ValueError("Acceptance suite has no tests")
+    return path.resolve()
+
+
+def record_run(output, run, state, **values):
+    run.update(values)
+    run["status"] = state
+    run["events"].append({"state": state, "time": datetime.now(timezone.utc).isoformat()})
+    (output / "run.json").write_text(json.dumps(run, indent=2), encoding="utf-8")
+
+
 def implement(root, output, story, engine):
+    output.mkdir(parents=True, exist_ok=True)
+    if list(output.iterdir()):
+        raise ValueError("Output directory must be empty")
+    execution_kind = os.environ.get("STORY_RUN_KIND", "live")
+    if execution_kind not in {"live", "offline"}:
+        raise ValueError("Invalid execution kind")
+    run = {"version": 1, "story_key": story["key"], "repository": story["repository"],
+           "engine": engine, "execution_kind": execution_kind, "coding_sessions": 0, "events": []}
+    record_run(output, run, "preflight")
+    try:
+        return implement_story(root, output, story, engine, run)
+    except Exception as error:
+        record_run(output, run, "failed", failure_stage=run["status"], error_type=type(error).__name__)
+        raise
+
+
+def implement_story(root, output, story, engine, run):
     # Fail on missing/malformed provider configuration before building candidates
     # or pulling images. No paid API request is made by this validation.
     agent_environment(engine)
     agent_command(engine)
-    output.mkdir(parents=True, exist_ok=True)
-    if list(output.iterdir()):
-        raise ValueError("Output directory must be empty")
     harness = root / "automation/test_runner.py"
+    acceptance = acceptance_suite(root, story["key"])
     image = os.environ.get("STORY_TEST_IMAGE", "python:3.12-slim")
     # Resolve/pull before network-disabled containers start.
     subprocess.run(["docker", "pull", image], check=True, stdout=subprocess.DEVNULL)
@@ -339,21 +393,31 @@ def implement(root, output, story, engine):
             if (root / name).is_file() and not (root / name).is_symlink():
                 shutil.copyfile(root / name, candidate / name)
         before = snapshot(candidate)
+        record_run(output, run, "baseline")
         baseline_ok, feedback = test_candidate(candidate, harness, image)
         baseline_count = completed_test_count(feedback)
         if not baseline_ok or not baseline_count:
             raise ValueError("Baseline tests failed; fix the repository before coding")
+        record_run(output, run, "baseline_passed", baseline_tests=baseline_count)
         attempts = []
         for number in range(1, 4):
+            record_run(output, run, "coding", coding_sessions=number)
             run_agent(engine, candidate, prompt_for(story, feedback))
             changes = bundle_changes(before, snapshot(candidate))
-            passed, feedback = test_candidate(candidate, harness, image)
+            record_run(output, run, "verifying")
+            passed, feedback = test_candidate(candidate, harness, image, acceptance)
             if passed and completed_test_count(feedback) <= baseline_count:
                 passed = False
                 feedback += "\nNew regression tests were not discovered. Add runnable tests for the story."
             attempts.append({"attempt": number, "tests_passed": passed})
             if passed:
+                candidate_count = completed_test_count(feedback)
+                acceptance_count = completed_test_count(feedback, "STORY_ACCEPTANCE_PASSED")
+                verification = {"baseline_tests": baseline_count, "candidate_tests": candidate_count,
+                                "acceptance_tests": acceptance_count,
+                                "acceptance_status": "passed" if acceptance else "not_configured"}
                 bundle = {"version": 1, "story": story, "engine": engine,
+                          "execution_kind": run["execution_kind"], "verification": verification,
                           "base_sha": os.environ.get("GITHUB_SHA", "local"),
                           "attempts": attempts, "files": changes}
                 (output / "changes.json").write_text(json.dumps(bundle, indent=2, ensure_ascii=False))
@@ -361,9 +425,13 @@ def implement(root, output, story, engine):
                 # stay out of artifacts and pull-request bodies.
                 report = f"## {story['key']}\n\nCoding agent: {engine} via Microsoft Foundry.\n\n"
                 report += f"Baseline passed. Candidate tests passed on attempt {number}/3.\n\n"
+                report += f"Regression tests: {candidate_count}. Trusted acceptance tests: {acceptance_count}.\n\n"
+                if acceptance is None:
+                    report += "No trusted acceptance suite was configured for this story.\n\n"
                 report += "Changed files:\n" + "".join(f"- `{c['path']}`\n" for c in changes)
                 report += "\nAcceptance criteria still require human review. No automatic merge or deployment.\n"
                 (output / "report.md").write_text(report)
+                record_run(output, run, "verified", **verification, changed_files=len(changes))
                 return bundle
         raise ValueError("Tests still fail after three coding attempts; no PR created")
 
@@ -412,10 +480,11 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=("validate", "implement", "apply"))
     parser.add_argument("--root", type=Path, default=Path.cwd())
-    parser.add_argument("--source", choices=("fixture", "jira"), default="fixture")
+    parser.add_argument("--source", choices=("file", "fixture", "jira"), default="file")
     parser.add_argument("--story", default="stories/DEMO-1.yaml")
     parser.add_argument("--engine", choices=("claude", "codex"), default="claude")
     parser.add_argument("--output", type=Path, default=Path("out"))
+    parser.add_argument("--require-live", action="store_true", help="Reject bundles from deterministic offline runs")
     args = parser.parse_args()
     root = args.root.resolve()
     repository = required("GITHUB_REPOSITORY")
@@ -424,6 +493,8 @@ def main():
         if path.stat().st_size > 2_000_000:
             raise ValueError("Oversize artifact")
         bundle = json.loads(path.read_text())
+        if args.require_live and bundle.get("execution_kind") != "live":
+            raise ValueError("Publication requires a live coding run")
         apply_bundle(root, bundle, repository, required("GITHUB_SHA"))
         key = bundle["story"]["key"]
     else:
