@@ -51,13 +51,28 @@ An unsuccessful implementation produces no publishable change bundle. Production
 
 ## Verification status
 
-CI runs unit tests and exercises the real container pipeline with deterministic coding stand-ins, including rejecting the unchanged application, checking both CLI adapters, and verifying the direct API adapter with a mocked transport. This is infrastructure verification, not a live model implementation.
+**A live file-story → Foundry Codex model → verified changes → automated draft PR flow succeeded on 2026-12-03.**
 
-A bounded live Responses probe succeeded with HTTP 200. Full Codex CLI runs have
-returned `needs_clarification`, including the run after fixing its missing edit-tool
-profile. The direct `codex-api` implementation is covered offline and awaits its
-first live implementation run. A successful live story-to-PR implementation remains
-unverified. Jira connectivity is separately pending a Jira instance. See
-[validation evidence](VALIDATION.md) for the recorded checks.
+[Run 47181229025](https://github.com/JeanneBM/foundry-story-coder/actions/runs/47181229025)
+created [draft PR #6](https://github.com/JeanneBM/foundry-story-coder/pull/6)
+as `github-actions[bot]`. The `codex-api` adapter implemented `DEMO-1` in one
+model request: 10 candidate tests and 7 trusted acceptance tests passed. Existing
+regression tests were preserved. Reported usage was 977 input and 1004 output
+tokens (1981 total).
+
+The first run attempt stopped at baseline tests before inference. The second
+generated and verified the code, but PR publication was blocked by the repository's
+Actions PR-creation setting. After enabling that setting, only the publisher was
+rerun; it reused the verified artifact without another model call.
+
+This demonstrates one small Python story. Live Jira connectivity and successful
+story implementation through the optional coding CLIs remain unverified. The
+separate PR CI run reported `action_required` without executing jobs; candidate
+verification above ran in the implementation job.
+
+CI also exercises unit tests and deterministic container smoke checks without
+model calls or cloud credentials. See [validation evidence](VALIDATION.md) for
+the observed run, artifact IDs, limitations, and historical troubleshooting.
+An English [LinkedIn draft](docs/linkedin-demo-draft.md) describes the demo.
 
 All repository content is maintained in English.
