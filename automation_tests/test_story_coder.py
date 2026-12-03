@@ -298,7 +298,8 @@ class LoopTests(unittest.TestCase):
         prompts = []
         def recording_coder(engine, candidate, prompt):
             prompts.append(prompt)
-            return coder(engine, candidate, prompt)
+            coder(engine, candidate, prompt)
+            return {"diagnostics": {"usage": {"input_tokens": 10, "output_tokens": 5}}}
         with patch.object(sc.subprocess, "run"), patch.object(sc, "run_agent", side_effect=recording_coder), \
              patch.object(sc, "test_candidate", side_effect=lambda *a: next(results)):
             value = sc.implement(root, root / "out", story(), "claude")
@@ -306,6 +307,21 @@ class LoopTests(unittest.TestCase):
         self.assertIn("assertion failure", prompts[1])
         self.assertTrue((root / "out/changes.json").exists())
         self.assertEqual((root / "src/app.py").read_text(), "old\n")
+        run = json.loads((root / "out/run.json").read_text())
+        self.assertEqual(run["reported_model_usage"], {"input_tokens": 20, "output_tokens": 10})
+
+    def test_failed_provider_details_are_recorded_without_transcripts(self):
+        root, coder, results = self.run_loop([(True, "STORY_TESTS_PASSED count=3\n")])
+        failure = sc.cli_summary(json.dumps({"type": "turn.failed", "error": {
+            "message": "unexpected status 429: token rate limit reached; private-secret"}}))
+        with patch.object(sc.subprocess, "run"), patch.object(sc, "run_agent", side_effect=sc.AgentFailure(
+                "rate_limited", failure)), patch.object(sc, "test_candidate", side_effect=lambda *a: next(results)):
+            with self.assertRaises(sc.AgentFailure):
+                sc.implement(root, root / "out", story(), "codex")
+        run = json.loads((root / "out/run.json").read_text())
+        self.assertEqual(run["error_details"]["provider"]["http_status"], 429)
+        self.assertEqual(run["error_details"]["provider"]["category"], "token_rate_limit")
+        self.assertNotIn("private-secret", json.dumps(run))
 
     def test_failed_tests_do_not_create_publishable_artifact(self):
         root, coder, results = self.run_loop([(True, "STORY_TESTS_PASSED count=3\n")] + [(False, "failure")] * 3)

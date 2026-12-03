@@ -51,6 +51,6 @@ An unsuccessful implementation produces no publishable change bundle. Production
 
 CI runs unit tests and exercises the real container pipeline with deterministic coding stand-ins, including rejecting the unchanged application and checking both CLI adapters. This is infrastructure verification, not a live model implementation.
 
-The live Foundry-to-PR run is pending deployment credentials. Jira connectivity is separately pending a Jira instance. See [validation evidence](VALIDATION.md) for the recorded checks.
+The live Foundry-to-PR run is blocked at the coding stage with a `rate_limited` classification. The last retry also failed after increasing deployment capacity to 100. The original CLI logs do not establish which provider limit or capacity condition caused it. Jira connectivity is separately pending a Jira instance. Use the [bounded diagnostic workflow](docs/configuration.md#diagnose-provider-access-before-another-coding-run) before another full coding run. See [validation evidence](VALIDATION.md) for the recorded checks.
 
 All repository content is maintained in English.
