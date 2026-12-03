@@ -1,0 +1,9 @@
+{
+  "type": "object",
+  "properties": {
+    "outcome": {"type": "string", "enum": ["implemented", "needs_clarification", "blocked"]},
+    "reason": {"type": "string", "enum": ["none", "requirements", "workspace_access", "execution_error"]}
+  },
+  "required": ["outcome", "reason"],
+  "additionalProperties": false
+}
