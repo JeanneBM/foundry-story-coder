@@ -7,13 +7,13 @@ runtime_version=0.155.1
 runtime_scripts="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 if ! id "$runtime_user" >/dev/null 2>&1; then
-  sudo useradd --create-home --shell /usr/sbin/nologin "$runtime_user"
+  sudo useradd --create-home --shell /bin/bash "$runtime_user"
 fi
 if ! command -v setfacl >/dev/null 2>&1; then
   sudo apt-get update -qq
   sudo apt-get install -y --no-install-recommends acl
 fi
-sudo "$(command -v npm)" install --prefix "$runtime_root" "@openai/codex@$runtime_version"
+sudo "$(command -v npm)" install --no-audit --no-fund --prefix "$runtime_root" "@openai/codex@$runtime_version"
 sudo install -m 644 "$runtime_scripts/agent-result.schema.json" "$runtime_root/agent-result.schema.json"
 
 {
