@@ -80,7 +80,7 @@ It was checking the actual PR application, which now correctly implemented
 the discount story. This was an invalid negative-control assumption in the
 smoke test, rather than a failure of the generated discount implementation.
 
-A human-authored follow-up commit in PR #6 builds a disposable smoke-test project
+A separately prepared follow-up commit in PR #6 builds a disposable smoke-test project
 from `automation_tests/fixtures/baseline/`. It copies the trusted test harness,
 story and acceptance suite, and preserves both the negative acceptance control and
 the full deterministic coding/test/apply flow. It never resets the real

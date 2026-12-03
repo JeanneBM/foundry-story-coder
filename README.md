@@ -71,7 +71,7 @@ This demonstrates one small Python story. Live Jira connectivity and successful
 story implementation through the optional coding CLIs remain unverified. The
 separate PR CI initially required approval, then exposed a smoke-test assumption
 that the real application could never already satisfy the story. PR #6 also
-includes a human-authored fix using the frozen pre-story fixture; see its current
+includes a separately prepared fix using the frozen pre-story fixture; see its current
 checks. The original model-generated code and tests are unchanged.
 
 CI also exercises unit tests and deterministic container smoke checks without
