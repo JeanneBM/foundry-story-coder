@@ -1,0 +1,260 @@
+import copy
+import hashlib
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from automation import story_coder as sc
+
+
+def story():
+    return {"key": "APP-123", "repository": "JeanneBM/example", "title": "Discount",
+            "description": "Add discounts", "acceptance_criteria": ["10 percent discount works"]}
+
+
+def bundle():
+    before = {"src/app.py": "old\n", "tests/test_old.py": "original\n"}
+    after = {**before, "src/app.py": "new\n", "tests/test_new.py": "new test\n"}
+    return {"version": 1, "base_sha": "abc", "story": story(), "engine": "claude",
+            "attempts": [{"attempt": 1, "tests_passed": True}],
+            "files": sc.bundle_changes(before, after)}
+
+
+class StoryTests(unittest.TestCase):
+    def test_story_is_normalized_and_metadata_removed(self):
+        self.assertEqual(sc.normalize_story({**story(), "arbitrary": "ignored"}, "JeanneBM/example"), story())
+
+    def test_wrong_repository_is_rejected(self):
+        with self.assertRaises(ValueError):
+            sc.normalize_story(story(), "JeanneBM/other")
+
+    def test_missing_criteria_and_bad_key_are_rejected(self):
+        for update in ({"acceptance_criteria": []}, {"key": "$(cat secret)"}, {"title": ""}):
+            with self.subTest(update=update), self.assertRaises(ValueError):
+                sc.normalize_story({**story(), **update}, "JeanneBM/example")
+
+    def test_adf_paragraphs_and_lists(self):
+        node = {"type": "doc", "content": [{"type": "paragraph", "content": [
+            {"type": "text", "text": "one"}, {"type": "hardBreak"}, {"type": "text", "text": "two"}]}]}
+        self.assertEqual(sc.adf_text(node), "one\ntwo\n")
+
+    def test_fixture(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "stories").mkdir()
+            (root / "stories/APP-123.yaml").write_text(json.dumps(story()))
+            self.assertEqual(sc.load_story("fixture", "stories/APP-123.yaml", root, "JeanneBM/example"), story())
+            for name in ("../secret.yaml", "/etc/passwd", "stories/../secret.yaml"):
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    sc.load_story("fixture", name, root, "JeanneBM/example")
+
+    def test_endpoint_validation(self):
+        for url in ("http://example.org", "https://user:secret@example.org", "https://example.org?q=x"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                sc.https_url(url)
+        self.assertEqual(sc.https_url("https://x.openai.azure.com/openai/v1/", "/openai/v1"),
+                         "https://x.openai.azure.com/openai/v1")
+
+    def test_jira_cloud_adapter(self):
+        payload = {"fields": {"summary": "Discount", "description": "Add discounts",
+                              "customfield_10": "JeanneBM/example", "customfield_11": "10 percent discount works"}}
+        class Response:
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self, size):
+                return json.dumps(payload).encode()
+        class Opener:
+            def open(self, request, timeout):
+                self.request = request
+                return Response()
+        opener = Opener()
+        env = {"JIRA_BASE_URL": "https://example.atlassian.net", "JIRA_REPOSITORY_FIELD": "customfield_10",
+               "JIRA_ACCEPTANCE_FIELD": "customfield_11", "JIRA_EMAIL": "user@example.org", "JIRA_API_TOKEN": "fake"}
+        with patch.dict(os.environ, env), patch("urllib.request.build_opener", return_value=opener):
+            self.assertEqual(sc.jira_story("APP-123", "JeanneBM/example"), story())
+            self.assertIn("/rest/api/3/issue/APP-123?fields=", opener.request.full_url)
+
+
+class ChangeTests(unittest.TestCase):
+    def test_path_escape_and_control_files_are_rejected(self):
+        for name in ("../src/a.py", "src/../../a.py", "/src/a.py", "src\\a.py", "src/.env",
+                     "src/.hidden/a.py", ".github/workflows/ci.yml", "automation/story_coder.py", "src/a.js"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                sc.checked_path(name)
+
+    def test_deletion_and_old_test_edits_are_rejected(self):
+        with self.assertRaises(ValueError):
+            sc.bundle_changes({"src/a.py": "a"}, {})
+        with self.assertRaises(ValueError):
+            sc.bundle_changes({"tests/test_a.py": "a"}, {"tests/test_a.py": "b"})
+
+    def test_new_tests_are_required(self):
+        with self.assertRaises(ValueError):
+            sc.bundle_changes({"src/a.py": "a"}, {"src/a.py": "b"})
+
+    def test_snapshot_rejects_symlink(self):
+        with tempfile.TemporaryDirectory() as temp:
+            (Path(temp) / "link").symlink_to("/etc/passwd")
+            with self.assertRaises(ValueError):
+                sc.snapshot(Path(temp))
+
+    def test_valid_bundle_applies(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "src").mkdir()
+            (root / "src/app.py").write_text("old\n")
+            sc.apply_bundle(root, bundle(), "JeanneBM/example", "abc")
+            self.assertEqual((root / "src/app.py").read_text(), "new\n")
+            self.assertTrue((root / "tests/test_new.py").exists())
+
+    def test_conflict_prevents_all_writes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            value = bundle()
+            value["files"].reverse()  # new test is first; validation must still be atomic
+            (root / "src").mkdir()
+            (root / "src/app.py").write_text("someone else's update\n")
+            with self.assertRaises(ValueError):
+                sc.apply_bundle(root, value, "JeanneBM/example", "abc")
+            self.assertFalse((root / "tests/test_new.py").exists())
+
+    def test_invalid_bundle_metadata_and_paths(self):
+        for mutate in (lambda b: b.update(base_sha="other"),
+                       lambda b: b["attempts"][-1].update(tests_passed=False),
+                       lambda b: b["files"][0].update(path=".github/workflows/ci.yml"),
+                       lambda b: b["files"].append(copy.deepcopy(b["files"][0]))):
+            with tempfile.TemporaryDirectory() as temp:
+                value = bundle()
+                mutate(value)
+                with self.assertRaises(ValueError):
+                    sc.apply_bundle(Path(temp), value, "JeanneBM/example", "abc")
+
+    def test_symlink_parent_is_rejected_on_publish(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "src").symlink_to("/tmp")
+            with self.assertRaises(ValueError):
+                sc.apply_bundle(root, bundle(), "JeanneBM/example", "abc")
+
+
+class EngineTests(unittest.TestCase):
+    env = {"FOUNDRY_MODEL": "deployed-model", "FOUNDRY_API_KEY": "fake-foundry",
+           "FOUNDRY_RESOURCE": "resource", "FOUNDRY_OPENAI_BASE_URL": "https://resource.openai.azure.com/openai/v1",
+           "GH_TOKEN": "must-not-leak", "JIRA_API_TOKEN": "must-not-leak"}
+
+    def test_claude_uses_foundry_and_has_no_shell_tools(self):
+        with patch.dict(os.environ, self.env):
+            command = sc.agent_command("claude")
+            environment = sc.agent_environment("claude")
+        self.assertEqual(environment["CLAUDE_CODE_USE_FOUNDRY"], "1")
+        self.assertEqual(environment["ANTHROPIC_FOUNDRY_API_KEY"], "fake-foundry")
+        self.assertNotIn("Bash", command[command.index("--tools") + 1])
+        self.assertNotIn("GH_TOKEN", environment)
+        self.assertNotIn("JIRA_API_TOKEN", environment)
+
+    def test_codex_uses_azure_responses_and_sandbox(self):
+        with patch.dict(os.environ, self.env):
+            command = sc.agent_command("codex")
+            environment = sc.agent_environment("codex")
+        self.assertIn('model_provider="azure"', command)
+        self.assertIn('model_providers.azure.wire_api="responses"', command)
+        self.assertIn("workspace-write", command)
+        self.assertNotIn("ANTHROPIC_FOUNDRY_API_KEY", environment)
+        self.assertNotIn("GH_TOKEN", environment)
+
+    def test_empty_or_ambiguous_test_result_is_rejected(self):
+        self.assertEqual(sc.completed_test_count("exit zero but no tests"), 0)
+        self.assertEqual(sc.completed_test_count("STORY_TESTS_PASSED count=3\n"), 3)
+        self.assertEqual(sc.completed_test_count("STORY_TESTS_PASSED count=3\nSTORY_TESTS_PASSED count=4\n"), 0)
+
+    def test_claude_error_result_cannot_be_success(self):
+        with patch.dict(os.environ, self.env), patch.object(sc, "process", return_value=(0, '{"subtype":"error_max_turns","is_error":true}')), \
+             patch.object(sc.subprocess, "run"):
+            with self.assertRaises(RuntimeError):
+                sc.run_agent("claude", Path("/tmp"), "implement")
+
+    def test_process_timeout(self):
+        with self.assertRaises(TimeoutError):
+            sc.process(["python", "-c", "import time; time.sleep(2)"], Path.cwd(), timeout=0.05)
+
+    def test_cli_warnings_do_not_corrupt_structured_stdout(self):
+        code, output = sc.process(["python", "-c", 'import sys; print("warning", file=sys.stderr); print("{}")'],
+                                  Path.cwd(), separate_stderr=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(output), {})
+
+
+class LoopTests(unittest.TestCase):
+    def setUp(self):
+        self.provider = patch.dict(os.environ, EngineTests.env)
+        self.provider.start()
+        self.addCleanup(self.provider.stop)
+
+    def run_loop(self, results):
+        root_context = tempfile.TemporaryDirectory()
+        self.addCleanup(root_context.cleanup)
+        root = Path(root_context.name)
+        (root / "src").mkdir()
+        (root / "tests").mkdir()
+        (root / "src/app.py").write_text("old\n")
+        (root / "tests/test_old.py").write_text("original\n")
+        def coder(engine, candidate, prompt):
+            (candidate / "src/app.py").write_text("new\n")
+            (candidate / "tests/test_new.py").write_text("new test\n")
+            return "Changed the app and added criterion tests"
+        return root, coder, iter(results)
+
+    def test_repair_loop_uses_feedback_and_stops_on_pass(self):
+        root, coder, results = self.run_loop([(True, "STORY_TESTS_PASSED count=3\n"), (False, "assertion failure"),
+                                            (True, "STORY_TESTS_PASSED count=5\n")])
+        prompts = []
+        def recording_coder(engine, candidate, prompt):
+            prompts.append(prompt)
+            return coder(engine, candidate, prompt)
+        with patch.object(sc.subprocess, "run"), patch.object(sc, "run_agent", side_effect=recording_coder), \
+             patch.object(sc, "test_candidate", side_effect=lambda *a: next(results)):
+            value = sc.implement(root, root / "out", story(), "claude")
+        self.assertEqual(len(value["attempts"]), 2)
+        self.assertIn("assertion failure", prompts[1])
+        self.assertTrue((root / "out/changes.json").exists())
+        self.assertEqual((root / "src/app.py").read_text(), "old\n")
+
+    def test_failed_tests_do_not_create_publishable_artifact(self):
+        root, coder, results = self.run_loop([(True, "STORY_TESTS_PASSED count=3\n")] + [(False, "failure")] * 3)
+        with patch.object(sc.subprocess, "run"), patch.object(sc, "run_agent", side_effect=coder), \
+             patch.object(sc, "test_candidate", side_effect=lambda *a: next(results)):
+            with self.assertRaises(ValueError):
+                sc.implement(root, root / "out", story(), "codex")
+        self.assertFalse((root / "out/changes.json").exists())
+
+    def test_baseline_failure_prevents_model_call(self):
+        root, coder, results = self.run_loop([(False, "baseline broken")])
+        with patch.object(sc.subprocess, "run"), patch.object(sc, "run_agent") as agent, \
+             patch.object(sc, "test_candidate", side_effect=lambda *a: next(results)):
+            with self.assertRaises(ValueError):
+                sc.implement(root, root / "out", story(), "claude")
+        agent.assert_not_called()
+
+    def test_missing_foundry_configuration_prevents_docker_access(self):
+        root, coder, results = self.run_loop([])
+        with patch.dict(os.environ, {"FOUNDRY_API_KEY": ""}), patch.object(sc.subprocess, "run") as docker:
+            with self.assertRaises(ValueError):
+                sc.implement(root, root / "out", story(), "claude")
+        docker.assert_not_called()
+
+    def test_new_file_without_discovered_tests_does_not_pass(self):
+        root, coder, results = self.run_loop([(True, "STORY_TESTS_PASSED count=3\n")] * 4)
+        with patch.object(sc.subprocess, "run"), patch.object(sc, "run_agent", side_effect=coder), \
+             patch.object(sc, "test_candidate", side_effect=lambda *a: next(results)):
+            with self.assertRaises(ValueError):
+                sc.implement(root, root / "out", story(), "claude")
+        self.assertFalse((root / "out/changes.json").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

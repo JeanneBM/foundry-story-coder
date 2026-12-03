@@ -1,0 +1,132 @@
+name: User story to pull request with Foundry
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Story source
+        type: choice
+        options: [fixture, jira]
+        default: fixture
+        required: true
+      story:
+        description: Fixture path (stories/DEMO-1.yaml) or Jira key (APP-123)
+        type: string
+        default: stories/DEMO-1.yaml
+        required: true
+      engine:
+        description: Coding agent using a model deployed in Foundry
+        type: choice
+        options: [claude, codex]
+        default: claude
+        required: true
+  repository_dispatch:
+    types: [jira-story-ready]
+
+# Serialize story work per repository. Queued runs do not interrupt a coder.
+concurrency:
+  group: foundry-story-${{ github.repository }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  implement:
+    # Only trusted workflow code from the default branch may access credentials.
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    outputs:
+      story_key: ${{ steps.code.outputs.story_key }}
+    env:
+      STORY_SOURCE: ${{ inputs.source || 'jira' }}
+      STORY_INPUT: ${{ inputs.story || github.event.client_payload.story_key }}
+      STORY_ENGINE: ${{ inputs.engine || vars.STORY_CODING_ENGINE || 'claude' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install trusted orchestrator dependencies
+        run: python -m pip install -r automation/requirements.txt
+      - name: Check orchestration and regression tests without Azure
+        run: |
+          python -m unittest discover -s automation_tests -v
+          python -m unittest discover -s tests -v
+      - name: Build coding agent runtime
+        run: >-
+          docker build -f automation/Dockerfile -t foundry-story-agent:local
+          --build-arg "AGENT_UID=$(id -u)" --build-arg "AGENT_GID=$(id -g)" .
+      - name: Implement story and verify candidate
+        id: code
+        env:
+          # Foundry credentials are separate from Jira; only the model credential
+          # is forwarded into the coding container.
+          FOUNDRY_API_KEY: ${{ secrets.FOUNDRY_API_KEY }}
+          FOUNDRY_RESOURCE: ${{ vars.FOUNDRY_RESOURCE }}
+          FOUNDRY_OPENAI_BASE_URL: ${{ vars.FOUNDRY_OPENAI_BASE_URL }}
+          FOUNDRY_MODEL: ${{ env.STORY_ENGINE == 'codex' && vars.FOUNDRY_CODEX_DEPLOYMENT || vars.FOUNDRY_CLAUDE_DEPLOYMENT }}
+          JIRA_BASE_URL: ${{ vars.JIRA_BASE_URL }}
+          JIRA_REPOSITORY_FIELD: ${{ vars.JIRA_REPOSITORY_FIELD }}
+          JIRA_ACCEPTANCE_FIELD: ${{ vars.JIRA_ACCEPTANCE_FIELD }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+        run: >-
+          python automation/story_coder.py implement
+          --source "$STORY_SOURCE"
+          --story "$STORY_INPUT"
+          --engine "$STORY_ENGINE"
+          --output "$RUNNER_TEMP/story-output"
+      - name: Store verified change bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-story
+          path: ${{ runner.temp }}/story-output/
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    needs: implement
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r automation/requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-story
+          path: ${{ runner.temp }}/story-output
+      - name: Revalidate and apply changes without executing candidate code
+        id: apply
+        run: >-
+          python automation/story_coder.py apply
+          --output "$RUNNER_TEMP/story-output"
+      - name: Publish draft pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STORY_KEY: ${{ steps.apply.outputs.story_key }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          branch="foundry/$STORY_KEY/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$branch"
+          git add -- src tests
+          git commit -m "$STORY_KEY: implement story using Foundry"
+          git push origin "$branch"
+          gh pr create --draft --base "$BASE_BRANCH" --head "$branch" \
+            --title "$STORY_KEY: implementation via Foundry" \
+            --body-file "$RUNNER_TEMP/story-output/report.md"
