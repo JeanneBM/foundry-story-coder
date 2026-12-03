@@ -26,6 +26,13 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r automation/requirements.txt
+      - name: Build deterministic CLI stand-in
+        run: docker build -t foundry-story-agent:offline automation_tests/fixtures
+      - name: Exercise coding, container tests and publication bundle for both engines
+        env:
+          STORY_CODEX_BIN: ''
+          STORY_CODEX_SCHEMA: ''
+        run: python automation/offline_smoke.py
       - name: Install native Codex without model credentials
         run: bash automation/setup-codex-runtime.sh
       - name: Test native Codex workspace isolation without calling a model
@@ -48,10 +55,3 @@ jobs:
         run: |
           docker run --rm foundry-story-agent:local claude --version
           docker run --rm foundry-story-agent:local codex --version
-      - name: Build deterministic CLI stand-in
-        run: docker build -t foundry-story-agent:offline automation_tests/fixtures
-      - name: Exercise coding, container tests and publication bundle for both engines
-        env:
-          STORY_CODEX_BIN: ''
-          STORY_CODEX_SCHEMA: ''
-        run: python automation/offline_smoke.py

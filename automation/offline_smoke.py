@@ -5,6 +5,8 @@ from pathlib import Path
 import shutil
 import tempfile
 
+import story_coder
+
 from story_coder import acceptance_suite, apply_bundle, implement, load_story, test_candidate
 
 
@@ -19,6 +21,15 @@ def main():
     accepted, _ = test_candidate(root, root / "automation/test_runner.py", "python:3.12-slim",
                                  acceptance_suite(root, story["key"]))
     assert not accepted, "The unchanged application must fail the story acceptance suite"
+    # This job uses fixed fixture code and synthetic keys only. Display fixture
+    # failures here; production model and test output is never published.
+    original_test_candidate = story_coder.test_candidate
+    def fixture_test_candidate(*args):
+        passed, log = original_test_candidate(*args)
+        if not passed:
+            print("Deterministic fixture container failed:\n" + log, flush=True)
+        return passed, log
+    story_coder.test_candidate = fixture_test_candidate
     results = []
     for engine in ("claude", "codex"):
         with tempfile.TemporaryDirectory(prefix="story-smoke-") as temporary:
