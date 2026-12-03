@@ -482,7 +482,7 @@ def main():
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--source", choices=("file", "fixture", "jira"), default="file")
     parser.add_argument("--story", default="stories/DEMO-1.yaml")
-    parser.add_argument("--engine", choices=("claude", "codex"), default="claude")
+    parser.add_argument("--engine", choices=("claude", "codex"), default="codex")
     parser.add_argument("--output", type=Path, default=Path("out"))
     parser.add_argument("--require-live", action="store_true", help="Reject bundles from deterministic offline runs")
     args = parser.parse_args()
