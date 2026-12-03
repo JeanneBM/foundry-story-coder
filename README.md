@@ -2,89 +2,89 @@
 
 [![Offline tests](https://github.com/JeanneBM/foundry-story-coder/actions/workflows/ci.yml/badge.svg)](https://github.com/JeanneBM/foundry-story-coder/actions/workflows/ci.yml)
 
-Automatyzacja: **user story z Jiry → zmiany w konkretnym repo → Claude Code lub Codex z modelem w Microsoft Foundry → testy → draft pull request**.
+Automate **Jira user story → changes in the target repository → Claude Code or Codex with a model deployed in Microsoft Foundry → tests → draft pull request**.
 
-To implementacja startowa dla repozytorium w Pythonie, z adapterami CLI obu agentów. Nie wymaga Jiry do pierwszego uruchomienia: plik `stories/DEMO-1.yaml` zastępuje odpowiedź Jiry. CI nie wywołuje modeli. Wywołania Foundry uruchamia workflow implementacji story, ręcznie albo przez skonfigurowane zdarzenie z Jiry.
+This starter implementation targets Python repositories and includes CLI adapters for both coding agents. You can try it without Jira: `stories/DEMO-1.yaml` supplies the same story data. CI does not call models. Foundry calls run only through the story implementation workflow, triggered manually or by a configured Jira event.
 
-Status: **MVP wymagające konfiguracji Foundry**. Testy z zastępczym agentem sprawdzają orkiestrację, a test integracyjny z rzeczywistym deploymentem jest osobnym etapem.
+Status: **MVP requiring Foundry configuration**. Tests with a deterministic stand-in verify orchestration. Integration with an actual model deployment requires a separate live run.
 
-## Podział odpowiedzialności
+## Responsibilities
 
-| Element | Odpowiedzialność |
+| Component | Responsibility |
 | --- | --- |
-| Jira Cloud | Tytuł, opis, kryteria akceptacji, identyfikator repo |
-| GitHub Actions | Pobranie story, uruchomienie pracy, testy, publikacja PR |
-| Claude Code / Codex CLI | Czytanie kodu, implementacja, nowe testy, poprawki po błędach |
-| Microsoft Foundry | Udostępnienie wdrożonego modelu i rozliczanie jego użycia |
-| Recenzent | Ocena spełnienia story oraz decyzja o scaleniu |
+| Jira Cloud | Story title, description, acceptance criteria, and repository identifier |
+| GitHub Actions | Fetch the story, run the coding process, verify changes, and publish the PR |
+| Claude Code / Codex CLI | Read code, implement changes, add tests, and fix failures |
+| Microsoft Foundry | Serve the deployed model and account for its usage |
+| Reviewer | Check acceptance criteria and decide whether to merge |
 
 ```mermaid
 flowchart TD
-  J["Jira: story i repo"] --> W["GitHub Actions"]
-  Y["Plik story do testów"] --> W
-  W --> A["Claude Code albo Codex"]
-  A <--> F["Model w Microsoft Foundry"]
-  A --> T["Testy w kontenerze"]
-  T -->|"Błąd, do 2 poprawek"| A
-  T -->|"Sukces"| P["Draft pull request"]
+  J["Jira: story and repository"] --> W["GitHub Actions"]
+  Y["Story fixture"] --> W
+  W --> A["Claude Code or Codex"]
+  A <--> F["Model in Microsoft Foundry"]
+  A --> T["Containerized tests"]
+  T -->|"Failure: up to 2 repairs"| A
+  T -->|"Success"| P["Draft pull request"]
 ```
 
-Agent CLI pracuje w kontenerze na runnerze GitHub. Model obsługuje Foundry. Ten wariant nie tworzy osobnego zasobu w Foundry Agent Service. Nie potrzebuje drugiego modelu do planowania ani drugiego agenta do orkiestracji.
+The coding CLI runs in a container on a GitHub runner. Foundry serves the model. This implementation does not provision a Foundry Agent Service agent or require a separate planning model or orchestration agent.
 
-## Pierwsze uruchomienie bez Jiry
+## First run without Jira
 
-1. Użyj tego repozytorium lub skopiuj workflow i automatyzację do wybranego projektu Python.
-2. Przykład `stories/DEMO-1.yaml` wskazuje już `JeanneBM/foundry-story-coder`. Dla innego projektu ustaw jego dokładne `OWNER/REPO`. Zgodność jest sprawdzana w kodzie; story nie może wskazać innego celu.
-3. W Foundry wdróż wybrany model: Claude dla Claude Code albo model Azure OpenAI obsługujący Responses API dla Codex. W konfiguracji podaj **nazwę deploymentu**, nie dowolną nazwę katalogową.
-4. W GitHub → Settings → Secrets and variables → Actions dodaj ustawienia z tabel poniżej.
-5. W Settings → Actions → General włącz możliwość tworzenia pull requestów przez GitHub Actions, jeśli jest wyłączona.
-6. W Actions uruchom **User story to pull request with Foundry**: `source=fixture`, `story=stories/DEMO-1.yaml`, `engine=claude` albo `codex`. Uruchamiaj z domyślnej gałęzi.
+1. Use this repository, or copy its workflow and automation into another Python project.
+2. The example `stories/DEMO-1.yaml` already targets `JeanneBM/foundry-story-coder`. For another project, set its exact `OWNER/REPO`. The orchestrator checks this value and rejects stories targeting another repository.
+3. Deploy the chosen model in Foundry: Claude for Claude Code, or an Azure OpenAI model supporting the Responses API for Codex. Configure the **deployment name**, rather than an arbitrary model catalog name.
+4. Add the settings below under GitHub → Settings → Secrets and variables → Actions.
+5. Under Settings → Actions → General, allow GitHub Actions to create pull requests if this option is disabled.
+6. In Actions, run **User story to pull request with Foundry** with `source=fixture`, `story=stories/DEMO-1.yaml`, and `engine=claude` or `codex`. Run it from the default branch.
 
-Przykładowa story dodaje rabat procentowy do `src/shop.py`. Celowo pozostawiono bazową funkcję bez rabatu, aby pierwsze uruchomienie miało rzeczywistą zmianę do wykonania.
+The example story adds a percentage discount to `src/shop.py`. The baseline function intentionally has no discount support, giving the first run a real change to implement.
 
-### Sekrety GitHub
+### GitHub secrets
 
-| Nazwa | Wartość |
+| Name | Value |
 | --- | --- |
-| `FOUNDRY_API_KEY` | Klucz zasobu Foundry/Azure OpenAI obsługującego wybranego agenta |
-| `JIRA_EMAIL` | E-mail konta technicznego Jira, dopiero przy podłączaniu Jiry |
-| `JIRA_API_TOKEN` | Token API tego konta, dopiero przy podłączaniu Jiry |
+| `FOUNDRY_API_KEY` | Key for the Foundry/Azure OpenAI resource serving the selected agent |
+| `JIRA_EMAIL` | Jira service account email; needed only when connecting Jira |
+| `JIRA_API_TOKEN` | API token for that account; needed only when connecting Jira |
 
-Obie ścieżki korzystają z jednego sekretu `FOUNDRY_API_KEY`. Jeżeli modele są w różnych zasobach z różnymi kluczami, rozdziel ten sekret per silnik przed przełączaniem między nimi. Klucz modelu jest dostępny dla procesu agenta, więc używaj dedykowanego zasobu i zaufanych story.
+Both agent paths use the same `FOUNDRY_API_KEY` secret. If the deployments use different resources and keys, configure separate secrets per engine before switching between them. The coding process can access its model credential, so use a dedicated resource and trusted stories.
 
-### Zmienne GitHub
+### GitHub variables
 
-| Nazwa | Claude Code | Codex |
+| Name | Claude Code | Codex |
 | --- | --- | --- |
-| `FOUNDRY_RESOURCE` | Sama nazwa zasobu, np. `my-foundry` | Nieużywana |
-| `FOUNDRY_CLAUDE_DEPLOYMENT` | Nazwa wdrożenia Claude | Nieużywana |
-| `FOUNDRY_OPENAI_BASE_URL` | Nieużywana | `https://RESOURCE.openai.azure.com/openai/v1` |
-| `FOUNDRY_CODEX_DEPLOYMENT` | Nieużywana | Nazwa deploymentu zgodnego z Codex i Responses API |
+| `FOUNDRY_RESOURCE` | Resource name only, for example `my-foundry` | Unused |
+| `FOUNDRY_CLAUDE_DEPLOYMENT` | Claude deployment name | Unused |
+| `FOUNDRY_OPENAI_BASE_URL` | Unused | `https://RESOURCE.openai.azure.com/openai/v1` |
+| `FOUNDRY_CODEX_DEPLOYMENT` | Unused | Deployment name compatible with Codex and the Responses API |
 
-Dla Claude ustawiane są `CLAUDE_CODE_USE_FOUNDRY=1` oraz zmienne modelu i uwierzytelniania Foundry. Dla Codex przekazywany jest provider `azure`, `wire_api="responses"` i endpoint Azure. Nie ma połączenia do płatnego API Anthropic ani API OpenAI jako alternatywnej ścieżki.
+The Claude adapter sets `CLAUDE_CODE_USE_FOUNDRY=1` and the Foundry authentication and model variables. The Codex adapter configures the `azure` provider, `wire_api="responses"`, and the Azure endpoint. Neither adapter configures a fallback to the direct Anthropic or OpenAI API.
 
-Model Claude musi być dostępny dla regionu i typu subskrypcji. Dostępność wdrożenia oraz limity sprawdź w swoim Foundry. Nie zakładamy, że wcześniejsze deploymenty używane w innych projektach już tu istnieją.
+Claude availability depends on the region and subscription type. Check deployment availability and quotas in your Foundry resource. Deployments from other projects are not assumed to be available here.
 
-## Podłączenie Jiry Cloud
+## Connect Jira Cloud
 
-Adapter jest zaimplementowany przez REST `GET /rest/api/3/issue/{key}`. Obsługuje opis w Atlassian Document Format. Odczytuje dane, bez zmieniania statusów i komentowania zgłoszeń.
+The adapter reads stories through REST `GET /rest/api/3/issue/{key}` and supports descriptions in Atlassian Document Format. It does not update issue status or post comments.
 
-Utwórz dwa pola tekstowe:
+Create two text fields:
 
-| Pole w Jira | Przykład | Zmienna GitHub z ID pola |
+| Jira field | Example | GitHub variable containing the field ID |
 | --- | --- | --- |
 | GitHub repository | `JeanneBM/example` | `JIRA_REPOSITORY_FIELD=customfield_12345` |
-| Acceptance criteria | Jeden sprawdzalny warunek w każdym wierszu | `JIRA_ACCEPTANCE_FIELD=customfield_12346` |
+| Acceptance criteria | One testable criterion per line | `JIRA_ACCEPTANCE_FIELD=customfield_12346` |
 
-Dodaj `JIRA_BASE_URL=https://YOUR_TENANT.atlassian.net` i sekrety konta technicznego. Konto musi mieć prawo czytać dane story. To adapter Jira Cloud; Jira Data Center może wymagać innego uwierzytelniania i API.
+Add `JIRA_BASE_URL=https://YOUR_TENANT.atlassian.net` and the service account secrets. The account must have permission to read the story. This adapter targets Jira Cloud; Jira Data Center may require different authentication and API handling.
 
-Najpierw można wywołać workflow ręcznie: `source=jira`, `story=APP-123`.
+Start with a manual workflow run using `source=jira` and `story=APP-123`.
 
-Docelowo skonfiguruj regułę Jira Automation: przejście story do ustalonego statusu gotowości → Send web request:
+For automatic execution, configure a Jira Automation rule: transition the story to the agreed ready status → **Send web request**:
 
 ```text
 POST https://api.github.com/repos/OWNER/REPO/dispatches
-Authorization: Bearer <token GitHub przechowywany jako sekret reguły>
+Authorization: Bearer <GitHub token stored as a rule secret>
 Accept: application/vnd.github+json
 Content-Type: application/json
 ```
@@ -96,29 +96,29 @@ Content-Type: application/json
 }
 ```
 
-Do wywołania użyj tokenu GitHub App lub tokenu ograniczonego do właściwego repo z uprawnieniami wymaganymi dla repository dispatch. Webhook nie przenosi promptu ani poświadczeń Foundry: workflow pobiera aktualną treść ze wskazanego zgłoszenia. Automatyczny dispatch używa zmiennej GitHub `STORY_CODING_ENGINE=claude` albo `codex` (domyślnie `claude`); ręczny workflow pozwala wybrać oba silniki.
+Use a GitHub App token or a token restricted to the target repository with the permissions required for repository dispatch. The webhook carries neither the prompt nor Foundry credentials: the workflow fetches the current story from Jira. Automatic dispatch uses the GitHub variable `STORY_CODING_ENGINE=claude` or `codex`, defaulting to `claude`. Manual runs let you choose either engine.
 
-Dla wielu repozytoriów instalujesz workflow w każdym z nich i kierujesz regułę do repo z pola story. Wersja startowa obsługuje jedno docelowe repo na uruchomienie; nie zawiera centralnego routera do wielu projektów.
+For multiple repositories, install the workflow in each repository and route the Jira rule to the repository identified by the story field. This starter handles one target repository per run and does not include a central cross-repository router.
 
-## Przebieg i granice MVP
+## Execution and MVP limits
 
-- Najpierw muszą przejść istniejące testy. Błąd bazowy zatrzymuje pracę przed wywołaniem modelu.
-- Pierwsza implementacja i maksymalnie dwie poprawki na podstawie wyników testów. Każda sesja ma limit 8 minut; Claude dodatkowo 20 tur. To limity pracy, a nie twardy limit kosztu w PLN.
-- Zmiany tylko w plikach `.py` w `src/` i `tests/`. Istniejące testy pozostają bez zmian; wymagany jest nowy plik testowy. Usuwanie plików jest zablokowane.
-- Kodowanie odbywa się w kontenerze bez tokenu GitHub, tokenu Jiry, danych logowania użytkownika i dostępu do socketa Docker. Claude ma tylko narzędzia plikowe. Codex używa sandboxa `workspace-write`; błąd jego uruchomienia zatrzymuje pracę, bez przełączania na tryb bez sandboxa.
-- Testy uruchamia osobny kontener bez sieci, poświadczeń i zapisu do kodu. Pusty zestaw testów i pominięte testy nie przechodzą bramki.
-- Osobny job z prawem zapisu ponownie sprawdza pakiet zmian i zgodność z commitem bazowym. Publikuje nową gałąź i draft PR. W tym jobie wygenerowany kod nie jest wykonywany.
-- PR nie jest automatycznie scalany ani wdrażany. Zielone testy nie stanowią niezależnego potwierdzenia wszystkich kryteriów biznesowych.
+- Existing tests must pass first. A failing baseline stops execution before any model call.
+- One initial implementation and up to two repairs based on test results. Each coding session has an eight-minute timeout; Claude also has a 20-turn limit. These limits bound execution, not the monetary cost.
+- Changes are restricted to `.py` files under `src/` and `tests/`. Existing tests must remain unchanged, and a new test file is required. File deletion is disabled.
+- Coding runs in a container without GitHub or Jira tokens, user login credentials, or access to the Docker socket. Claude has file tools only. Codex uses the `workspace-write` sandbox; a sandbox failure stops execution without switching to an unrestricted mode.
+- Tests run in a separate container without network access, credentials, or write access to the code. Empty test suites and skipped tests do not pass the gate.
+- A separate job with write permissions revalidates the change bundle and its base commit, then publishes a new branch and draft PR. It does not execute generated code.
+- PRs are not automatically merged or deployed. Passing tests do not independently establish that all business acceptance criteria are satisfied.
 
-Pakiet jest ograniczony do niewielkich projektów Python używających standardowego `unittest`, bez instalowania zależności aplikacji. Inny stos wymaga zaufanego obrazu testowego, runnera i dostosowania listy dozwolonych plików. Nie wystarczy zmienić nazwy modelu.
+This starter supports small Python projects using standard-library `unittest`, without installing application dependencies. Other stacks require a trusted test image, a test runner, and changes to the file allowlist.
 
-Każde udane uruchomienie tworzy osobny PR. Unikaj ponownego zlecania tej samej story, gdy poprzedni PR jest otwarty. Workflow serializuje pracę w repo; GitHub concurrency nie jest trwałą kolejką dowolnie wielu zdarzeń.
+Each successful run creates a separate PR. Avoid resubmitting a story while its previous PR remains open. The workflow serializes work within a repository; GitHub concurrency is not a durable queue for an arbitrary number of events.
 
-PR utworzony przez `GITHUB_TOKEN` może nie uruchomić zwykłych workflow na zdarzeniach PR/push. Testy kandydata wykonuje już job implementacji. Jeżeli wymagane są odrębne kontrole branch protection, użyj tokenu GitHub App do publikacji i skonfiguruj wymagane kontrole.
+A PR created with `GITHUB_TOKEN` may not trigger ordinary PR/push workflows. Candidate tests already run in the implementation job. If branch protection requires separate checks, publish with a GitHub App token and configure the required checks.
 
-Obrazy bazowe i akcje korzystają z tagów; przed użyciem w środowisku firmowym przypnij je do zatwierdzonych digestów/SHA. Wersje CLI są jawnie przypięte w `automation/Dockerfile`. Pierwszy test integracyjny musi zweryfikować ich działanie z konkretnym deploymentem i sandboxem runnera.
+Base images and actions currently use tags. Pin them to approved digests/SHAs before organizational deployment. CLI versions are explicitly pinned in `automation/Dockerfile`. The first live integration run must verify them against the chosen deployment and the runner's sandbox.
 
-## Sprawdzenie lokalne bez kosztów modelu
+## Local checks without model costs
 
 ```bash
 python -m pip install -r automation/requirements.txt
@@ -128,13 +128,13 @@ GITHUB_REPOSITORY=JeanneBM/foundry-story-coder \
   python automation/story_coder.py validate --story stories/DEMO-1.yaml
 ```
 
-Testy jednostkowe orkiestracji obejmują mocki CLI, adapter Jiry i kontenerów. Dodatkowy job `container-smoke` buduje obie rzeczywiste aplikacje CLI i sprawdza ich wersje, a następnie przechodzi implementację, testy i zastosowanie pakietu zmian z deterministycznym zastępczym agentem w prawdziwych kontenerach. Żaden z tych testów nie wywołuje modeli, Jiry ani publikacji PR. Wyniki są dostępne w [GitHub Actions](https://github.com/JeanneBM/foundry-story-coder/actions).
+Orchestration unit tests mock the CLIs, Jira adapter, and containers. The additional `container-smoke` job builds both real coding CLIs and checks their versions, then exercises implementation, testing, and bundle application with deterministic stand-ins in real containers. None of these checks calls a model, connects to Jira, or publishes a PR. Results are available in [GitHub Actions](https://github.com/JeanneBM/foundry-story-coder/actions).
 
-## Dokumentacja dostawców
+## Provider documentation
 
-- [Claude Code z Microsoft Foundry](https://code.claude.com/docs/en/microsoft-foundry)
-- [Konfiguracja Claude Code w Microsoft Learn](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/how-to/configure-claude-code)
-- [Codex z Azure OpenAI w Foundry](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/codex)
-- [Opcje CLI Claude Code](https://code.claude.com/docs/en/cli-reference)
+- [Claude Code on Microsoft Foundry](https://code.claude.com/docs/en/microsoft-foundry)
+- [Configure Claude Code with Microsoft Learn](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/how-to/configure-claude-code)
+- [Codex with Azure OpenAI in Foundry](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/codex)
+- [Claude Code CLI reference](https://code.claude.com/docs/en/cli-reference)
 - [Jira Cloud: get issue](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/#api-rest-api-3-issue-issueidorkey-get)
 - [GitHub: repository dispatch](https://docs.github.com/en/rest/repos/repos#create-a-repository-dispatch-event)

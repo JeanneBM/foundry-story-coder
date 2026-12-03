@@ -1,5 +1,8 @@
 # Working on Foundry Story Coder
 
+- Use English for all repository content: documentation, code comments, user stories,
+  workflow labels, commit messages, and pull request titles and descriptions.
+
 - Keep the story-to-PR implementation limited to the configured repository and
   allowlisted paths. Preserve existing regression tests and the separate publish job.
 - Run `python -m unittest discover -s automation_tests -v` and
