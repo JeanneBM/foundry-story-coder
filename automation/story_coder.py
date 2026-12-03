@@ -382,7 +382,7 @@ def parse_agent_result(engine, output):
 def probe_codex_runtime(candidate):
     """Test the actual CLI's workspace sandbox without credentials or a model."""
     prefix = native_codex_prefix(candidate)
-    command = prefix + ["sandbox", "linux", "-c", 'sandbox_mode="workspace-write"', "--", "sh", "-c",
+    command = prefix + ["sandbox", "-c", 'sandbox_mode="workspace-write"', "--", "sh", "-c",
         'printf probe > .sandbox-probe && test "$(cat .sandbox-probe)" = probe && rm .sandbox-probe '
         '&& if (printf forbidden > /home/foundry-coder/outside-workspace-probe) 2>/dev/null; then exit 90; fi']
     environment = {k: os.environ[k] for k in ("PATH", "LANG") if k in os.environ}

@@ -254,6 +254,8 @@ class EngineTests(unittest.TestCase):
             sc.probe_codex_runtime(Path("/tmp/work"))
         command, candidate, environment = process.call_args.args
         self.assertIn("sandbox", command)
+        self.assertNotIn("linux", command)
+        self.assertEqual(command[command.index("--") + 1], "sh")
         self.assertNotIn("FOUNDRY_API_KEY", environment)
         self.assertNotIn("GH_TOKEN", environment)
         self.assertNotIn("JIRA_API_TOKEN", environment)
