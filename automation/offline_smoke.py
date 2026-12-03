@@ -8,10 +8,31 @@ import shutil
 import tempfile
 from unittest.mock import patch
 
-import codex_api
-import story_coder
+if __package__:
+    from . import codex_api, story_coder
+else:
+    import codex_api
+    import story_coder
 
-from story_coder import acceptance_suite, apply_bundle, implement, load_story, test_candidate
+acceptance_suite = story_coder.acceptance_suite
+apply_bundle = story_coder.apply_bundle
+implement = story_coder.implement
+load_story = story_coder.load_story
+test_candidate = story_coder.test_candidate
+
+
+def prepare_fixture(root, project):
+    """Use a frozen pre-story application, independent of production changes."""
+    baseline = root / "automation_tests/fixtures/baseline"
+    for directory in ("src", "tests"):
+        shutil.copytree(baseline / directory, project / directory,
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    for directory in ("automation", "acceptance", "stories"):
+        (project / directory).mkdir()
+    shutil.copyfile(root / "automation/test_runner.py", project / "automation/test_runner.py")
+    shutil.copytree(root / "acceptance/DEMO-1", project / "acceptance/DEMO-1")
+    shutil.copyfile(root / "stories/DEMO-1.yaml", project / "stories/DEMO-1.yaml")
+    shutil.copyfile(root / "AGENTS.md", project / "AGENTS.md")
 
 
 def api_stand_in(root):
@@ -42,15 +63,23 @@ def api_stand_in(root):
 
 def main():
     root = Path(__file__).resolve().parents[1]
+    with tempfile.TemporaryDirectory(prefix="story-smoke-project-") as temporary:
+        project = Path(temporary)
+        project.chmod(0o755)
+        prepare_fixture(root, project)
+        run_smoke(root, project)
+
+
+def run_smoke(root, project):
     repository = "JeanneBM/foundry-story-coder"
-    story = load_story("fixture", "stories/DEMO-1.yaml", root, repository)
+    story = load_story("fixture", "stories/DEMO-1.yaml", project, repository)
     os.environ.update(FOUNDRY_API_KEY="offline-not-a-real-key", FOUNDRY_MODEL="offline",
                       FOUNDRY_RESOURCE="offline", FOUNDRY_OPENAI_BASE_URL="https://offline.openai.azure.com/openai/v1",
                       STORY_AGENT_IMAGE="foundry-story-agent:offline", STORY_RUN_KIND="offline")
     base_sha = os.environ.get("GITHUB_SHA", "local")
-    accepted, _ = test_candidate(root, root / "automation/test_runner.py", "python:3.12-slim",
-                                 acceptance_suite(root, story["key"]))
-    assert not accepted, "The unchanged application must fail the story acceptance suite"
+    accepted, _ = test_candidate(project, project / "automation/test_runner.py", "python:3.12-slim",
+                                 acceptance_suite(project, story["key"]))
+    assert not accepted, "The frozen pre-story fixture must fail the story acceptance suite"
     # This job uses fixed fixture code and synthetic keys only. Display fixture
     # failures here; production model and test output is never published.
     original_test_candidate = story_coder.test_candidate
@@ -65,21 +94,21 @@ def main():
         with tempfile.TemporaryDirectory(prefix="story-smoke-") as temporary, \
              patch.object(codex_api, "build_opener", return_value=api_stand_in(root)):
             work = Path(temporary)
-            original = (root / "src/shop.py").read_text()
-            value = implement(root, work / "output", story, engine)
+            original = (project / "src/shop.py").read_text()
+            value = implement(project, work / "output", story, engine)
             run = json.loads((work / "output/run.json").read_text())
             assert run["status"] == "verified"
             assert value["execution_kind"] == "offline"
             assert value["verification"]["acceptance_tests"] == 7
-            assert (root / "src/shop.py").read_text() == original
+            assert (project / "src/shop.py").read_text() == original
             target = work / "publication"
             target.mkdir()
             for name in ("src", "tests"):
-                shutil.copytree(root / name, target / name)
+                shutil.copytree(project / name, target / name)
             apply_bundle(target, value, repository, base_sha)
             assert "discount_percent" in (target / "src/shop.py").read_text()
             assert (target / "tests/test_discount.py").is_file()
-            assert (target / "tests/test_shop.py").read_text() == (root / "tests/test_shop.py").read_text()
+            assert (target / "tests/test_shop.py").read_text() == (project / "tests/test_shop.py").read_text()
             results.append({"engine": engine, "container_flow_passed": True, "model_calls": 0,
                             "trusted_acceptance_tests": value["verification"]["acceptance_tests"],
                             "attempts": len(value["attempts"]), "changed_files": len(value["files"])})

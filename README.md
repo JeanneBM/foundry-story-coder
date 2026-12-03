@@ -32,7 +32,9 @@ The workflow calls the selected Foundry deployment, generates code, runs the che
 
 `DEMO-1` adds percentage discounts to an order-total function. Its trusted acceptance suite contains seven checks covering all five criteria: discount arithmetic, existing callers, empty orders, boundary discounts, invalid discounts, and negative prices.
 
-The unchanged application must fail these checks. A successful implementation must pass them, preserve the existing tests, and add runnable regression tests. Acceptance tests live under `acceptance/DEMO-1/` and are mounted read-only outside the coding workspace.
+The offline smoke suite uses a frozen pre-story application under
+`automation_tests/fixtures/baseline/`, which must fail these checks even after the
+real application implements the story. A successful implementation must pass them, preserve the existing tests, and add runnable regression tests. Acceptance tests live under `acceptance/DEMO-1/` and are mounted read-only outside the coding workspace.
 
 Other stories may supply a suite under `acceptance/STORY-KEY/`. When none exists, the result records `acceptance_status=not_configured`; it does not claim independent acceptance coverage.
 
@@ -67,8 +69,10 @@ rerun; it reused the verified artifact without another model call.
 
 This demonstrates one small Python story. Live Jira connectivity and successful
 story implementation through the optional coding CLIs remain unverified. The
-separate PR CI run reported `action_required` without executing jobs; candidate
-verification above ran in the implementation job.
+separate PR CI initially required approval, then exposed a smoke-test assumption
+that the real application could never already satisfy the story. PR #6 also
+includes a separately prepared fix using the frozen pre-story fixture; see its current
+checks. The original model-generated code and tests are unchanged.
 
 CI also exercises unit tests and deterministic container smoke checks without
 model calls or cloud credentials. See [validation evidence](VALIDATION.md) for

@@ -71,6 +71,29 @@ provider-reported usage, not an invoice or a hard currency spending cap.
 - Separate PR CI execution: its observed result was `action_required`, not a pass.
 - Human acceptance review and merging the generated PR.
 
+## Post-publication CI fixture correction
+
+After approval, the separate PR CI ran its jobs. Unit/application tests passed,
+but container smoke failed with:
+`The unchanged application must fail the story acceptance suite`.
+It was checking the actual PR application, which now correctly implemented
+the discount story. This was an invalid negative-control assumption in the
+smoke test, rather than a failure of the generated discount implementation.
+
+A separately prepared follow-up commit in PR #6 builds a disposable smoke-test project
+from `automation_tests/fixtures/baseline/`. It copies the trusted test harness,
+story and acceptance suite, and preserves both the negative acceptance control and
+the full deterministic coding/test/apply flow. It never resets the real
+application or copies its new tests into the pre-story fixture.
+
+Local verification passed 69 orchestration tests, 10 application tests and the
+7 trusted acceptance tests. The new regression simulates an already-implemented
+application and confirms the frozen fixture still passes its 3 baseline tests
+while failing the story acceptance suite (7 checks). Docker is unavailable locally;
+the [current PR checks](https://github.com/JeanneBM/foundry-story-coder/pull/6/checks)
+provide the container result. This correction makes zero model requests and
+does not change the original model-generated implementation or regression tests.
+
 ## Historical checks and troubleshooting
 
 The sections below describe the state **at each earlier stage**. Statements that

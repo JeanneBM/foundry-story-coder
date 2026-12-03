@@ -41,7 +41,7 @@ The direct API adapter parses and validates file changes on the trusted orchestr
 5. Under Settings → Actions → General, enable **Allow GitHub Actions to create and approve pull requests** if disabled. The workflow itself only creates draft PRs; it does not approve or merge them.
 6. In Actions, run **User story to pull request with Foundry** with `source=file`, `story=stories/DEMO-1.yaml`, and `engine=codex-api`. Run it from the default branch.
 
-The example story adds a percentage discount to `src/shop.py`. The baseline function intentionally has no discount support, giving the first run a real change to implement.
+The example story adds a percentage discount to `src/shop.py`; the original baseline has no discount support. After merging its implementation, use a new story for the next live run. Offline smoke tests always use the frozen pre-story project under `automation_tests/fixtures/baseline/`, independently of the current application.
 
 ### GitHub secrets
 
