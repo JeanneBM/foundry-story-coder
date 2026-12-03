@@ -1,0 +1,52 @@
+name: Diagnose Foundry access
+
+on:
+  workflow_dispatch:
+    inputs:
+      live_probe:
+        description: Send one billable request (fixed prompt, at most 32 output tokens)
+        type: boolean
+        default: false
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: foundry-story-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  diagnose:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Preview or send exactly one bounded request
+        env:
+          LIVE_PROBE: ${{ inputs.live_probe }}
+          FOUNDRY_OPENAI_BASE_URL: ${{ vars.FOUNDRY_OPENAI_BASE_URL }}
+          FOUNDRY_CODEX_DEPLOYMENT: ${{ vars.FOUNDRY_CODEX_DEPLOYMENT }}
+          FOUNDRY_CODEX_API_KEY: ${{ secrets.FOUNDRY_CODEX_API_KEY }}
+          FOUNDRY_API_KEY: ${{ secrets.FOUNDRY_API_KEY }}
+        run: |
+          probe_args=()
+          if [ "$LIVE_PROBE" = true ]; then
+            probe_args+=(--live)
+          fi
+          python automation/foundry_diagnostics.py "${probe_args[@]}" \
+            --output "$RUNNER_TEMP/foundry-diagnostics.json"
+      - name: Store sanitized status and rate limits
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: foundry-diagnostics
+          path: ${{ runner.temp }}/foundry-diagnostics.json
+          if-no-files-found: ignore
+          retention-days: 7

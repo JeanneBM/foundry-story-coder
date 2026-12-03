@@ -23,6 +23,11 @@ from urllib.request import Request
 
 import yaml
 
+if __package__:
+    from .foundry_diagnostics import cli_summary
+else:
+    from foundry_diagnostics import cli_summary
+
 KEY = re.compile(r"[A-Z][A-Z0-9_]*-[1-9][0-9]*\Z")
 REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z")
 MAX_FILE = 80_000
@@ -33,8 +38,9 @@ RESULT_SCHEMA = Path(__file__).with_name("agent-result.schema.json")
 
 
 class AgentFailure(RuntimeError):
-    def __init__(self, code):
+    def __init__(self, code, details=None):
         self.code = code
+        self.details = details or {}
         super().__init__(f"Coding agent stopped: {code}; no PR will be created")
 
 
@@ -44,7 +50,8 @@ def failure_category(text):
         ("sandbox_unavailable", ("bwrap:", "failed to create namespace", "landlockrestrict", "sandbox was unable")),
         ("authentication_failed", ("unauthorized", "invalid api key", "status code 401")),
         ("deployment_not_found", ("deploymentnotfound", "deployment not found")),
-        ("rate_limited", ("rate limit", "status code 429", "too many requests")),
+        ("rate_limited", ("status code 429", "status 429", "http 429", "too many requests",
+                          "rate limit exceeded", "rate limit is exceeded", "rate_limit_exceeded", "rate_limit_error")),
         ("workspace_access", ("permission denied", "operation not permitted", "shell commands are forbidden")),
     ):
         if any(marker in lower for marker in markers):
@@ -207,7 +214,9 @@ def process(command, cwd, env=None, stdin=None, timeout=600, separate_stderr=Fal
             output.seek(0)
             if diagnostics is not None:
                 errors.seek(0)
-                diagnostics["stderr_category"] = failure_category(errors.read(100_000).decode("utf-8", errors="replace"))
+                stderr = errors.read(100_000).decode("utf-8", errors="replace")
+                diagnostics["stderr_category"] = failure_category(stderr)
+                diagnostics["stderr_summary"] = cli_summary(json.dumps({"type": "error", "message": stderr}))
             return proc.returncode, output.read(2_000_000).decode("utf-8", errors="replace")
         finally:
             try:
@@ -422,9 +431,20 @@ def run_agent(engine, candidate, prompt):
         reason = failure_category(output)
         if reason == "execution_error":
             reason = diagnostics.get("stderr_category", reason)
-        raise AgentFailure(reason)
+        details = cli_summary(output)
+        provider = details.get("provider", {})
+        if provider.get("category", "unknown") == "unknown":
+            provider = diagnostics.get("stderr_summary", {}).get("provider", provider)
+        if provider:
+            details["provider"] = provider
+        raise AgentFailure(reason, details)
     try:
-        return parse_agent_result(engine, output)
+        result = parse_agent_result(engine, output)
+        result["diagnostics"] = cli_summary(output)
+        return result
+    except AgentFailure as error:
+        error.details = cli_summary(output)
+        raise
     except (ValueError, TypeError, KeyError) as error:
         raise AgentFailure("invalid_terminal_result") from error
 
@@ -465,7 +485,8 @@ def implement(root, output, story, engine):
         return implement_story(root, output, story, engine, run)
     except Exception as error:
         record_run(output, run, "failed", failure_stage=run["status"], error_type=type(error).__name__,
-                   error_code=error.code if isinstance(error, AgentFailure) else "verification_failed")
+                   error_code=error.code if isinstance(error, AgentFailure) else "verification_failed",
+                   error_details=error.details if isinstance(error, AgentFailure) else {})
         raise
 
 
@@ -509,7 +530,12 @@ def implement_story(root, output, story, engine, run):
         attempts = []
         for number in range(1, 4):
             record_run(output, run, "coding", coding_sessions=number)
-            run_agent(engine, candidate, prompt_for(story, feedback, engine))
+            result = run_agent(engine, candidate, prompt_for(story, feedback, engine))
+            if isinstance(result, dict):
+                usage = result.get("diagnostics", {}).get("usage", {})
+                totals = run.setdefault("reported_model_usage", {})
+                for key, value in usage.items():
+                    totals[key] = totals.get(key, 0) + value
             changes = bundle_changes(before, snapshot(candidate))
             record_run(output, run, "verifying")
             passed, feedback = test_candidate(candidate, harness, image, acceptance)

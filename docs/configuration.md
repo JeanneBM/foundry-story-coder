@@ -120,6 +120,64 @@ A PR created with `GITHUB_TOKEN` may not trigger ordinary PR/push workflows. Can
 
 Base images and actions currently use tags. Pin them to approved digests/SHAs before organizational deployment. CLI versions are pinned in `automation/Dockerfile` and `automation/setup-codex-runtime.sh`. The first live integration run must verify them against the chosen deployment and the runner's sandbox.
 
+## Diagnose provider access before another coding run
+
+A `rate_limited` CLI classification does not establish whether the provider rejected
+tokens per minute, requests per minute, account quota, or shared service capacity.
+The original failing runs did not retain the provider response. Increasing the
+configured quota alone is not evidence that the underlying problem is resolved.
+
+The `Diagnose Foundry access` workflow is manual and uses the existing Codex
+endpoint, deployment variable, and API key secret. Its default `live_probe=false`
+mode prints a request preview and makes **zero network requests**:
+
+```bash
+gh workflow run diagnose-foundry.yml --repo JeanneBM/foundry-story-coder \
+  --ref main -f live_probe=false
+```
+
+To inspect the provider response, explicitly choose `live_probe=true`:
+
+```bash
+gh workflow run diagnose-foundry.yml --repo JeanneBM/foundry-story-coder \
+  --ref main -f live_probe=true
+```
+
+Live diagnostics sends **one billable request** with the fixed input `Reply with OK.`,
+no tools or repository files, `store=false`, and at most **32 output tokens**, including
+reasoning tokens. It has no automatic retries and follows no redirects. It does not
+install Codex, run a coding agent, modify files, or publish a PR. The same script can
+be previewed locally with `python automation/foundry_diagnostics.py`; `--live` opts
+into the single request when the configured Foundry environment variables are present.
+
+The `foundry-diagnostics` artifact contains only HTTP status, fixed failure categories,
+allowlisted provider error codes, numeric rate limit/retry headers, and reported token
+counts. Raw response/error text, generated text, and credentials are excluded.
+A 200 response marked `incomplete` still verifies connectivity: the small output
+budget may finish before the model produces text. A passing probe does not establish
+that a full Codex tool loop or story-to-PR implementation works.
+
+Interpretation:
+
+| Diagnostic result | Next investigation |
+| --- | --- |
+| `token_rate_limit` / `request_rate_limit` | Compare effective response headers with configured TPM/RPM; honor the retry interval |
+| `service_capacity` | Shared provider capacity; a larger quota may not resolve it |
+| `quota_or_billing` | Check subscription/account access or spending restrictions |
+| `throttling_unspecified` | Evidence is insufficient to identify the kind of 429 |
+| `authentication_failed` / `access_denied` | Check the selected key and resource access |
+| `invalid_request` | Check model/request compatibility before changing quota |
+| HTTP 200 | Test the CLI separately; a tiny request may pass where a larger agent request fails |
+
+New coding runs also retain sanitized CLI failure metadata and completed-turn usage
+when the CLI supplies it. Missing usage is unknown, not zero consumption. These are
+diagnostic counters, not a billing ledger or a hard spending cap. The full coding
+workflow still allows up to three eight-minute sessions; throughput limits and timeouts
+are not currency limits.
+
+References: [Azure rate-limit headers](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/quota)
+and [Azure 429 causes](https://learn.microsoft.com/en-us/microsoft-cloud/dev/dev-proxy/concepts/azure-openai-429-token-rate-limit).
+
 ## Development checks
 
 ```bash
