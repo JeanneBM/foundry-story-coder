@@ -198,10 +198,41 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(output), {})
 
+    def test_codex_prompt_allows_read_only_shell_inspection(self):
+        text = sc.prompt_for(story(), "baseline passed", "codex")
+        self.assertIn("read-only inspection", text)
+        self.assertNotIn("do not run shell commands", text.lower())
+        self.assertIn("Do not run shell commands", sc.prompt_for(story(), "passed", "claude"))
+
+    def test_terminal_status_ignores_progress_mentions_of_clarification(self):
+        events = [
+            {"type": "item.completed", "item": {"type": "agent_message", "text": "No NEEDS_CLARIFICATION is required."}},
+            {"type": "item.completed", "item": {"type": "agent_message", "text": '{"outcome":"implemented","reason":"none"}'}}
+        ]
+        self.assertEqual(sc.parse_agent_result("codex", "\n".join(json.dumps(e) for e in events))["outcome"], "implemented")
+
+    def test_real_clarification_and_workspace_block_are_distinct(self):
+        for outcome, reason in (("needs_clarification", "requirements"), ("blocked", "workspace_access")):
+            event = {"type": "item.completed", "item": {"type": "agent_message", "text": json.dumps({"outcome": outcome, "reason": reason})}}
+            with self.subTest(reason=reason), self.assertRaises(sc.AgentFailure) as result:
+                sc.parse_agent_result("codex", json.dumps(event))
+            self.assertEqual(result.exception.code, reason)
+
+    def test_missing_result_is_not_reported_as_unclear_requirements(self):
+        with self.assertRaises(sc.AgentFailure) as result:
+            sc.parse_agent_result("codex", '{"type":"thread.started"}')
+        self.assertEqual(result.exception.code, "missing_terminal_result")
+
+    def test_diagnostics_use_fixed_labels_and_do_not_return_credentials(self):
+        text = "bwrap: creating new namespace failed: secret-value"
+        category = sc.failure_category(text)
+        self.assertEqual(category, "sandbox_unavailable")
+        self.assertNotIn("secret-value", category)
+
 
 class LoopTests(unittest.TestCase):
     def setUp(self):
-        self.provider = patch.dict(os.environ, EngineTests.env)
+        self.provider = patch.dict(os.environ, {**EngineTests.env, "STORY_RUN_KIND": "offline"})
         self.provider.start()
         self.addCleanup(self.provider.stop)
 

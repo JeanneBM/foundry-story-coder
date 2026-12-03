@@ -34,6 +34,18 @@ jobs:
         run: |
           docker run --rm foundry-story-agent:local claude --version
           docker run --rm foundry-story-agent:local codex --version
+      - name: Verify actual Codex sandbox read and write access without credentials
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import tempfile
+          from automation.story_coder import probe_codex_runtime
+          with tempfile.TemporaryDirectory() as temporary:
+              workspace = Path(temporary)
+              workspace.chmod(0o755)
+              probe_codex_runtime(workspace)
+          print("Codex workspace sandbox probe passed; model calls: 0")
+          PY
       - name: Build deterministic CLI stand-in
         run: docker build -t foundry-story-agent:offline automation_tests/fixtures
       - name: Exercise coding, container tests and publication bundle for both engines

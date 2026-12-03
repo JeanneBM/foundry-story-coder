@@ -38,7 +38,7 @@ class TestDiscount(unittest.TestCase):
 ''')
 if sys.argv[1] == "claude":
     print(json.dumps({"type": "result", "subtype": "success", "is_error": False,
-                      "result": "Implemented discount and regression tests (offline stand-in)."}))
+                      "structured_output": {"outcome": "implemented", "reason": "none"}}))
 else:
     print(json.dumps({"type": "item.completed", "item": {"type": "agent_message",
-                      "text": "Implemented discount and regression tests (offline stand-in)."}}))
+                      "text": json.dumps({"outcome": "implemented", "reason": "none"})}}))
