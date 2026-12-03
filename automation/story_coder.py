@@ -329,10 +329,13 @@ def agent_container(candidate, name, engine="claude"):
     if engine == "codex":
         # Docker's default profiles block the unprivileged user/mount namespace
         # operations needed by Codex's inner Bubblewrap sandbox. The outer
-        # filesystem remains read-only, capabilities stay dropped, and the
-        # mandatory native workspace sandbox enforces tool access. Never use
-        # privileged containers or disable the Codex sandbox.
-        command += ["--security-opt", "seccomp=unconfined", "--security-opt", "apparmor=unconfined"]
+        # filesystem remains read-only. NET_ADMIN is needed in the bounding set
+        # to configure loopback in the inner private network namespace. The
+        # non-root outer process must still have no effective capabilities;
+        # the credential-free probe checks that. Never use SYS_ADMIN,
+        # privileged containers, or disable the Codex sandbox.
+        command += ["--security-opt", "seccomp=unconfined", "--security-opt", "apparmor=unconfined",
+                    "--cap-add", "NET_ADMIN"]
     return command
 
 
@@ -374,8 +377,17 @@ def parse_agent_result(engine, output):
 def probe_codex_runtime(candidate):
     """Test the actual CLI's workspace sandbox without credentials or a model."""
     name = f"story-sandbox-probe-{os.getpid()}"
+    image = os.environ.get("STORY_AGENT_IMAGE", "foundry-story-agent:local")
+    capabilities = agent_container(candidate, name, "codex") + ["--network", "none", image,
+        "sh", "-c", "awk '/^CapEff:/ {print $2}' /proc/self/status"]
+    try:
+        code, output = process(capabilities, candidate, timeout=30)
+        if code or output.strip() != "0000000000000000":
+            raise AgentFailure("unexpected_effective_capabilities")
+    finally:
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
     command = agent_container(candidate, name, "codex") + ["--network", "none",
-        os.environ.get("STORY_AGENT_IMAGE", "foundry-story-agent:local"),
+        image,
         "codex", "sandbox", "linux", "-c", 'sandbox_mode="workspace-write"', "--", "sh", "-c",
         'printf probe > .sandbox-probe && test "$(cat .sandbox-probe)" = probe && rm .sandbox-probe '
         '&& if (printf forbidden > /home/node/outside-workspace-probe) 2>/dev/null; then exit 90; fi']

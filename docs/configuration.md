@@ -102,7 +102,7 @@ For multiple repositories, install the workflow in each repository and route the
 
 ## Execution and MVP limits
 
-- Codex uses its native workspace sandbox inside Docker. Its outer container permits the namespace operations needed by that sandbox; the root filesystem remains read-only, all capabilities are dropped, and the container is not privileged. A credential-free probe must demonstrate workspace read/write access and reject a write outside it before any live coding session.
+- Codex uses its native workspace sandbox inside Docker. Its outer container uses unconfined seccomp/AppArmor profiles and includes NET_ADMIN in the capability bounding set so Bubblewrap can configure its private network namespace. The process runs as a non-root user; a credential-free probe requires zero effective capabilities, workspace read/write access, and rejection of a write outside it. The root filesystem remains read-only; SYS_ADMIN and privileged mode are not used.
 - Story acceptance tests under `acceptance/STORY-KEY/` run from a separate read-only mount. A failed configured suite blocks PR publication.
 - Existing tests must pass first. A failing baseline stops execution before any model call.
 - One initial implementation and up to two repairs based on test results. Each coding session has an eight-minute timeout; Claude also has a 20-turn limit. These limits bound execution, not the monetary cost.

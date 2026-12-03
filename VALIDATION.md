@@ -34,8 +34,10 @@ without publishing transcripts or credentials. CI includes a model-free read/wri
 probe of the real Codex workspace sandbox before the deterministic end-to-end test.
 The probe also requires an attempted write outside the workspace to be denied.
 Codex containers allow the namespace operations needed by the inner sandbox;
-read-only root filesystems, dropped capabilities, and the native workspace
-restriction remain mandatory.
+read-only root filesystems, zero effective capabilities in the outer non-root
+process, and the native workspace restriction remain mandatory. NET_ADMIN is
+included only in the bounding set for inner network namespace setup; the probe
+checks the actual effective capability mask before testing the native sandbox.
 
 Successful live model implementation, automated PR publication, and live Jira
 authentication remain unverified. Model-free CI checks do not establish them.

@@ -235,7 +235,8 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(command[command.index("--cap-drop") + 1], "ALL")
         self.assertIn("no-new-privileges", command)
         self.assertNotIn("--privileged", command)
-        self.assertNotIn("--cap-add", command)
+        self.assertEqual(command[command.index("--cap-add") + 1], "NET_ADMIN")
+        self.assertNotIn("SYS_ADMIN", command)
         self.assertNotIn("seccomp=unconfined", sc.agent_container(Path("/tmp/work"), "probe", "claude"))
 
 
