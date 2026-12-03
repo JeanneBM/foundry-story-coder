@@ -1,0 +1,32 @@
+{
+  "models": [{
+    "slug": "story-coder-codex",
+    "display_name": "Foundry coding deployment",
+    "description": "Explicit tool metadata for the Foundry coding deployment alias",
+    "default_reasoning_level": "low",
+    "supported_reasoning_levels": [
+      {"effort": "low", "description": "Simple implementation tasks"},
+      {"effort": "medium", "description": "Tasks needing more reasoning"}
+    ],
+    "shell_type": "unified_exec",
+    "visibility": "none",
+    "supported_in_api": true,
+    "priority": 99,
+    "model_messages": {
+      "instructions_template": "You are a coding agent working in an isolated Python repository. Implement clear user stories by inspecting the existing code and making the requested edits. Use the shell tool for read-only inspection and apply_patch for edits. Follow the task's path restrictions and preserve existing regression tests. Resolve routine implementation choices using existing behavior and acceptance criteria. Request clarification only for conflicting or materially insufficient requirements. Never claim an implementation without editing files. Do not commit, push, publish, access credentials, install packages, or run the application. The trusted orchestrator runs tests separately."
+    },
+    "include_skills_usage_instructions": false,
+    "include_plugin_usage_instructions": false,
+    "include_apps_usage_instructions": false,
+    "supports_reasoning_summary_parameter": true,
+    "default_reasoning_summary": "auto",
+    "support_verbosity": false,
+    "apply_patch_tool_type": "freeform",
+    "truncation_policy": {"mode": "bytes", "limit": 10000},
+    "context_window": 272000,
+    "effective_context_window_percent": 95,
+    "experimental_supported_tools": [],
+    "input_modalities": ["text"],
+    "use_responses_lite": false
+  }]
+}

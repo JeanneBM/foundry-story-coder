@@ -1,6 +1,6 @@
 # Validation — 2026-12-03
 
-- 52 orchestration tests passed with `python -m unittest discover -s automation_tests -v`.
+- 56 orchestration tests passed with `python -m unittest discover -s automation_tests -v`.
 - 3 baseline application tests passed with `python -m unittest discover -s tests -v`.
 - The example user story passed local schema/repository validation.
 - Both workflow YAML files parsed and their basic structure was checked.
@@ -57,3 +57,25 @@ connection failures, secret exclusion, a fixed 32-token output budget, and no re
 Preview mode makes zero network requests. No live diagnostic request was made while
 preparing this change. A successful live implementation and PR publication remain
 unverified.
+
+## Live access and edit-tool configuration
+
+[Diagnostic run 47152170788](https://github.com/JeanneBM/foundry-story-coder/actions/runs/47152170788)
+returned HTTP 200 with a completed response. Reported usage was 10 input and 14
+output tokens. Effective limits were 100 RPM and 100,000 TPM.
+
+[Coding run 47154925563](https://github.com/JeanneBM/foundry-story-coder/actions/runs/47154925563)
+completed one model turn, then stopped with `requirements` (`needs_clarification`).
+It reported 23,911 input tokens, including 15,872 cached input tokens, and 524
+output tokens. Baseline tests and the sandbox probe passed; publication was skipped.
+The structured final result did not contain a clarification question, so the exact
+model rationale cannot be recovered from this artifact.
+
+Inspection of the pinned CLI identified a configuration blocker: an unrecognized
+deployment alias gets fallback metadata with no `apply_patch` tool, while our task
+requires edits through that tool. An explicit deployment catalog now enables it.
+The actual pinned CLI parsed this catalog locally without a model request. The
+new CI protocol regression uses a local API stand-in to compare fallback versus
+explicit tool availability and verify a fixed native patch. No additional live
+model request was made while preparing this fix. Successful live story
+implementation and PR publication remain unverified.

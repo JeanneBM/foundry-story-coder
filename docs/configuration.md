@@ -120,6 +120,35 @@ A PR created with `GITHUB_TOKEN` may not trigger ordinary PR/push workflows. Can
 
 Base images and actions currently use tags. Pin them to approved digests/SHAs before organizational deployment. CLI versions are pinned in `automation/Dockerfile` and `automation/setup-codex-runtime.sh`. The first live integration run must verify them against the chosen deployment and the runner's sandbox.
 
+## Explicit Codex tool profile
+
+The pinned Codex CLI resolves tool capabilities from model metadata. A custom Azure
+deployment name such as `story-coder-codex` does not match a bundled model entry.
+In CLI 0.155.1, fallback metadata sets `apply_patch_tool_type=null`, and the tool
+registry omits `apply_patch`. Requiring edits through that tool while restricting
+shell use to inspection leaves the agent without the requested editing path.
+
+`setup-codex-runtime.sh` now generates a catalog entry for the configured deployment
+name from `automation/codex-model-profile.json`, installs it read-only under
+`/opt/foundry-codex/model-catalog.json`, and configures `model_catalog_json` explicitly.
+The profile enables the freeform patch tool and uses concise coding instructions.
+It is an MVP text-coding profile tested with the configured GPT-5.1 Codex Mini
+integration, not a complete upstream model catalog. Review the profile and repeat
+the protocol check when changing the model or CLI version.
+
+The native adapter rejects a missing profile before calling the model. The profile
+does not change `workspace-write`, approval policy, file allowlists, test isolation,
+or the separate publisher.
+
+CI exercises the actual pinned CLI against a local deterministic Responses server:
+the old fallback omits the patch tool, while the explicit profile advertises it
+and applies a fixed patch in the native sandbox. It uses synthetic credentials
+and makes zero model calls. This checks tool wiring; it does not demonstrate a
+model's ability to implement a story.
+
+Source: pinned CLI [fallback metadata](https://github.com/openai/codex/blob/rust-v0.155.1/codex-rs/models-manager/src/model_info.rs)
+and [tool registration](https://github.com/openai/codex/blob/rust-v0.155.1/codex-rs/core/src/tools/spec_plan.rs).
+
 ## Diagnose provider access before another coding run
 
 A `rate_limited` CLI classification does not establish whether the provider rejected

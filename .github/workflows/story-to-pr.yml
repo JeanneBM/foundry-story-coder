@@ -65,6 +65,8 @@ jobs:
           --build-arg "AGENT_UID=$(id -u)" --build-arg "AGENT_GID=$(id -g)" .
       - name: Install isolated native Codex runtime
         if: env.STORY_ENGINE == 'codex'
+        env:
+          FOUNDRY_CODEX_DEPLOYMENT: ${{ vars.FOUNDRY_CODEX_DEPLOYMENT }}
         run: bash automation/setup-codex-runtime.sh
       - name: Implement story and verify candidate
         id: code

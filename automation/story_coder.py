@@ -293,7 +293,11 @@ def agent_command(engine):
                 "--allowedTools", "Read,Edit,Write,Glob,Grep", "--setting-sources", "",
                 "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--no-session-persistence"]
     base = https_url(required("FOUNDRY_OPENAI_BASE_URL"), "/openai/v1")
-    return ["codex", "--ask-for-approval", "never", "exec", "--sandbox", "workspace-write",
+    catalog = os.environ.get("STORY_CODEX_CATALOG")
+    if os.environ.get("STORY_CODEX_BIN") and not catalog:
+        raise ValueError("Native Codex requires an explicit deployment tool profile")
+    profile = ["-c", f"model_catalog_json={json.dumps(catalog)}"] if catalog else []
+    return ["codex", "--ask-for-approval", "never", "exec", "--sandbox", "workspace-write", *profile,
             "--ephemeral", "--skip-git-repo-check", "--json", "--output-schema",
             (os.environ.get("STORY_CODEX_SCHEMA") or "/agent-result.schema.json"), "--model", model,
             "-c", 'model_provider="azure"', "-c", 'model_providers.azure.name="Azure Foundry"',

@@ -42,6 +42,9 @@ jobs:
               probe_codex_runtime(workspace)
           print("Codex workspace sandbox probe passed; model calls: 0")
           PY
+      - name: Verify the real Codex edit tool against a local API stand-in
+        timeout-minutes: 3
+        run: python automation/codex_tool_smoke.py
       - name: Build both real coding CLIs without model credentials
         run: >-
           docker build -f automation/Dockerfile -t foundry-story-agent:local
