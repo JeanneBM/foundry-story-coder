@@ -195,6 +195,30 @@ def bundle_changes(before, after):
     return changes
 
 
+def terminate_process_group(pid, native_worker=False):
+    """Stop only this invocation's new process group, including sudo-owned helpers."""
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        return
+    except PermissionError:
+        if not native_worker:
+            raise
+        # Native Codex changes UID through sudo. The runner cannot signal all
+        # remaining group members directly; use the same host launch authority
+        # for this exact process group, never a username-wide kill.
+        stopped = subprocess.run(["sudo", "-n", "/bin/kill", "-KILL", "--", f"-{pid}"],
+                                 capture_output=True, check=False)
+        if stopped.returncode:
+            try:
+                os.killpg(pid, 0)
+            except ProcessLookupError:
+                return  # The group exited between the two attempts.
+            except PermissionError:
+                pass
+            raise RuntimeError("Could not terminate the native coding process group")
+
+
 def process(command, cwd, env=None, stdin=None, timeout=600, separate_stderr=False, diagnostics=None):
     """No shell; bounded output and wall time; kill child process groups on failure."""
     with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
@@ -219,10 +243,7 @@ def process(command, cwd, env=None, stdin=None, timeout=600, separate_stderr=Fal
                 diagnostics["stderr_summary"] = cli_summary(json.dumps({"type": "error", "message": stderr}))
             return proc.returncode, output.read(2_000_000).decode("utf-8", errors="replace")
         finally:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            terminate_process_group(proc.pid, native_worker=command[:2] == ["sudo", "-n"])
             proc.wait()
 
 
@@ -293,7 +314,11 @@ def agent_command(engine):
                 "--allowedTools", "Read,Edit,Write,Glob,Grep", "--setting-sources", "",
                 "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--no-session-persistence"]
     base = https_url(required("FOUNDRY_OPENAI_BASE_URL"), "/openai/v1")
-    return ["codex", "--ask-for-approval", "never", "exec", "--sandbox", "workspace-write",
+    catalog = os.environ.get("STORY_CODEX_CATALOG")
+    if os.environ.get("STORY_CODEX_BIN") and not catalog:
+        raise ValueError("Native Codex requires an explicit deployment tool profile")
+    profile = ["-c", f"model_catalog_json={json.dumps(catalog)}"] if catalog else []
+    return ["codex", "--ask-for-approval", "never", "exec", "--sandbox", "workspace-write", *profile,
             "--ephemeral", "--skip-git-repo-check", "--json", "--output-schema",
             (os.environ.get("STORY_CODEX_SCHEMA") or "/agent-result.schema.json"), "--model", model,
             "-c", 'model_provider="azure"', "-c", 'model_providers.azure.name="Azure Foundry"',
