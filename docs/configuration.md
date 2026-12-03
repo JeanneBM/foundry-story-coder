@@ -96,7 +96,7 @@ Content-Type: application/json
 }
 ```
 
-Use a GitHub App token or a token restricted to the target repository with the permissions required for repository dispatch. The webhook carries neither the prompt nor Foundry credentials: the workflow fetches the current story from Jira. Automatic dispatch uses the GitHub variable `STORY_CODING_ENGINE=claude` or `codex`, defaulting to `claude`. Manual runs let you choose either engine.
+Use a GitHub App token or a token restricted to the target repository with the permissions required for repository dispatch. The webhook carries neither the prompt nor Foundry credentials: the workflow fetches the current story from Jira. Automatic dispatch uses the GitHub variable `STORY_CODING_ENGINE=claude` or `codex`, defaulting to `codex`. Manual runs let you choose either engine.
 
 For multiple repositories, install the workflow in each repository and route the Jira rule to the repository identified by the story field. This starter handles one target repository per run and does not include a central cross-repository router.
 

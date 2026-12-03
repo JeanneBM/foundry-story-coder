@@ -17,8 +17,8 @@ on:
       engine:
         description: Coding agent using a model deployed in Foundry
         type: choice
-        options: [claude, codex]
-        default: claude
+        options: [codex, claude]
+        default: codex
         required: true
   repository_dispatch:
     types: [jira-story-ready]
@@ -43,7 +43,7 @@ jobs:
     env:
       STORY_SOURCE: ${{ inputs.source || 'jira' }}
       STORY_INPUT: ${{ inputs.story || github.event.client_payload.story_key }}
-      STORY_ENGINE: ${{ inputs.engine || vars.STORY_CODING_ENGINE || 'claude' }}
+      STORY_ENGINE: ${{ inputs.engine || vars.STORY_CODING_ENGINE || 'codex' }}
       STORY_RUN_KIND: live
     steps:
       - uses: actions/checkout@v4
