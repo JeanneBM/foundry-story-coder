@@ -29,7 +29,7 @@ flowchart TD
   T -->|"Success"| P["Draft pull request"]
 ```
 
-The coding CLI runs in a container on a GitHub runner. Foundry serves the model. This implementation does not provision a Foundry Agent Service agent or require a separate planning model or orchestration agent.
+Codex runs under a dedicated unprivileged account on a GitHub runner with its native workspace sandbox. Claude runs in a container. Foundry serves the model. This implementation does not provision a Foundry Agent Service agent or require a separate planning model or orchestration agent.
 
 ## First run without Jira
 
@@ -102,12 +102,12 @@ For multiple repositories, install the workflow in each repository and route the
 
 ## Execution and MVP limits
 
-- Codex uses its native workspace sandbox inside Docker. Its outer container uses unconfined seccomp/AppArmor profiles and includes NET_ADMIN in the capability bounding set so Bubblewrap can configure its private network namespace. The process runs as a non-root user; a credential-free probe requires zero effective capabilities, workspace read/write access, and rejection of a write outside it. The root filesystem remains read-only; SYS_ADMIN and privileged mode are not used.
+- Codex uses its native Linux workspace sandbox under the dedicated `foundry-coder` account, which has no sudo or Docker permissions. ACLs grant access only to the temporary candidate tree. A credential-free probe checks workspace read/write access and rejects a write to the account home before any model call. No unrestricted sandbox fallback is used.
 - Story acceptance tests under `acceptance/STORY-KEY/` run from a separate read-only mount. A failed configured suite blocks PR publication.
 - Existing tests must pass first. A failing baseline stops execution before any model call.
 - One initial implementation and up to two repairs based on test results. Each coding session has an eight-minute timeout; Claude also has a 20-turn limit. These limits bound execution, not the monetary cost.
 - Changes are restricted to `.py` files under `src/` and `tests/`. Existing tests must remain unchanged, and a new test file is required. File deletion is disabled.
-- Coding runs in a container without GitHub or Jira tokens, user login credentials, or access to the Docker socket. Claude has file tools only. Codex uses the `workspace-write` sandbox; a sandbox failure stops execution without switching to an unrestricted mode.
+- Coding receives only the selected model credential. GitHub and Jira tokens are excluded. Claude runs in a read-only container with file tools only. Codex runs as a separate user with the `workspace-write` sandbox; a sandbox failure stops execution. Candidate tests remain in a separate read-only container.
 - Tests run in a separate container without network access, credentials, or write access to the code. Empty test suites and skipped tests do not pass the gate.
 - A separate job with write permissions revalidates the change bundle and its base commit, then publishes a new branch and draft PR. It does not execute generated code.
 - PRs are not automatically merged or deployed. Passing tests do not independently establish that all business acceptance criteria are satisfied.
@@ -118,7 +118,7 @@ Each successful run creates a separate PR. Avoid resubmitting a story while its 
 
 A PR created with `GITHUB_TOKEN` may not trigger ordinary PR/push workflows. Candidate tests already run in the implementation job. If branch protection requires separate checks, publish with a GitHub App token and configure the required checks.
 
-Base images and actions currently use tags. Pin them to approved digests/SHAs before organizational deployment. CLI versions are explicitly pinned in `automation/Dockerfile`. The first live integration run must verify them against the chosen deployment and the runner's sandbox.
+Base images and actions currently use tags. Pin them to approved digests/SHAs before organizational deployment. CLI versions are pinned in `automation/Dockerfile` and `automation/setup-codex-runtime.sh`. The first live integration run must verify them against the chosen deployment and the runner's sandbox.
 
 ## Development checks
 
@@ -130,7 +130,7 @@ GITHUB_REPOSITORY=JeanneBM/foundry-story-coder \
   python automation/story_coder.py validate --story stories/DEMO-1.yaml
 ```
 
-Orchestration unit tests mock the CLIs, Jira adapter, and containers. The additional `container-smoke` job builds both real coding CLIs and checks their versions, then exercises implementation, testing, and bundle application with deterministic stand-ins in real containers. None of these checks calls a model, connects to Jira, or publishes a PR. Results are available in [GitHub Actions](https://github.com/JeanneBM/foundry-story-coder/actions).
+Orchestration unit tests mock the CLIs, Jira adapter, and containers. The additional `container-smoke` job builds both real coding CLIs and checks their versions, verifies the real native Codex sandbox without credentials, then exercises implementation, testing, and bundle application with deterministic stand-ins in real containers. None of these checks calls a model, connects to Jira, or publishes a PR. Results are available in [GitHub Actions](https://github.com/JeanneBM/foundry-story-coder/actions).
 
 ## Provider documentation
 

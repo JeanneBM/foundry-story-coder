@@ -1,6 +1,6 @@
 # Validation — 2026-12-03
 
-- 38 orchestration tests passed with `python -m unittest discover -s automation_tests -v`.
+- 40 orchestration tests passed with `python -m unittest discover -s automation_tests -v`.
 - 3 baseline application tests passed with `python -m unittest discover -s tests -v`.
 - The example user story passed local schema/repository validation.
 - Both workflow YAML files parsed and their basic structure was checked.
@@ -33,11 +33,11 @@ requires a structured terminal result, and records fixed diagnostic categories
 without publishing transcripts or credentials. CI includes a model-free read/write
 probe of the real Codex workspace sandbox before the deterministic end-to-end test.
 The probe also requires an attempted write outside the workspace to be denied.
-Codex containers allow the namespace operations needed by the inner sandbox;
-read-only root filesystems, zero effective capabilities in the outer non-root
-process, and the native workspace restriction remain mandatory. NET_ADMIN is
-included only in the bounding set for inner network namespace setup; the probe
-checks the actual effective capability mask before testing the native sandbox.
+Codex now runs natively on the GitHub runner under a separate unprivileged
+account, without sudo or Docker group membership. The runner grants that account
+access to the temporary candidate tree only. This avoids nesting Bubblewrap inside
+Docker. Claude and candidate tests retain their existing container restrictions.
+The updated native probe must pass on GitHub Actions before another paid demo run.
 
 Successful live model implementation, automated PR publication, and live Jira
 authentication remain unverified. Model-free CI checks do not establish them.

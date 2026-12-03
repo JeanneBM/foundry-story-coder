@@ -35,6 +35,8 @@ jobs:
           docker run --rm foundry-story-agent:local claude --version
           docker run --rm foundry-story-agent:local codex --version
       - name: Verify actual Codex sandbox read and write access without credentials
+        run: bash automation/setup-codex-runtime.sh
+      - name: Test native Codex workspace isolation without calling a model
         run: |
           python - <<'PY'
           from pathlib import Path
@@ -49,4 +51,7 @@ jobs:
       - name: Build deterministic CLI stand-in
         run: docker build -t foundry-story-agent:offline automation_tests/fixtures
       - name: Exercise coding, container tests and publication bundle for both engines
+        env:
+          STORY_CODEX_BIN: ''
+          STORY_CODEX_SCHEMA: ''
         run: python automation/offline_smoke.py

@@ -59,14 +59,18 @@ jobs:
           python -m unittest discover -s automation_tests -v
           python -m unittest discover -s tests -v
       - name: Build coding agent runtime
+        if: env.STORY_ENGINE == 'claude'
         run: >-
           docker build -f automation/Dockerfile -t foundry-story-agent:local
           --build-arg "AGENT_UID=$(id -u)" --build-arg "AGENT_GID=$(id -g)" .
+      - name: Install isolated native Codex runtime
+        if: env.STORY_ENGINE == 'codex'
+        run: bash automation/setup-codex-runtime.sh
       - name: Implement story and verify candidate
         id: code
         env:
           # Foundry credentials are separate from Jira; only the model credential
-          # is forwarded into the coding container.
+          # is forwarded to the isolated coding process.
           FOUNDRY_API_KEY: ${{ secrets.FOUNDRY_API_KEY }}
           FOUNDRY_CLAUDE_API_KEY: ${{ secrets.FOUNDRY_CLAUDE_API_KEY }}
           FOUNDRY_CODEX_API_KEY: ${{ secrets.FOUNDRY_CODEX_API_KEY }}

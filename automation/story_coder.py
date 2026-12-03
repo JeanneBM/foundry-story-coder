@@ -285,7 +285,8 @@ def agent_command(engine):
                 "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--no-session-persistence"]
     base = https_url(required("FOUNDRY_OPENAI_BASE_URL"), "/openai/v1")
     return ["codex", "--ask-for-approval", "never", "exec", "--sandbox", "workspace-write",
-            "--ephemeral", "--skip-git-repo-check", "--json", "--output-schema", "/agent-result.schema.json", "--model", model,
+            "--ephemeral", "--skip-git-repo-check", "--json", "--output-schema",
+            (os.environ.get("STORY_CODEX_SCHEMA") or "/agent-result.schema.json"), "--model", model,
             "-c", 'model_provider="azure"', "-c", 'model_providers.azure.name="Azure Foundry"',
             "-c", f"model_providers.azure.base_url={json.dumps(base)}",
             "-c", 'model_providers.azure.env_key="FOUNDRY_API_KEY"',
@@ -326,17 +327,21 @@ def agent_container(candidate, name, engine="claude"):
                "--tmpfs", "/home/node:rw,nosuid,size=128m,mode=1777",
                "--mount", f"type=bind,src={candidate},dst=/work", "--workdir", "/work",
                "--mount", f"type=bind,src={RESULT_SCHEMA.resolve()},dst=/agent-result.schema.json,readonly"]
-    if engine == "codex":
-        # Docker's default profiles block the unprivileged user/mount namespace
-        # operations needed by Codex's inner Bubblewrap sandbox. The outer
-        # filesystem remains read-only. NET_ADMIN is needed in the bounding set
-        # to configure loopback in the inner private network namespace. The
-        # non-root outer process must still have no effective capabilities;
-        # the credential-free probe checks that. Never use SYS_ADMIN,
-        # privileged containers, or disable the Codex sandbox.
-        command += ["--security-opt", "seccomp=unconfined", "--security-opt", "apparmor=unconfined",
-                    "--cap-add", "NET_ADMIN"]
     return command
+
+
+def native_codex_prefix(candidate):
+    """Use a separate unprivileged account, not the credential-bearing runner."""
+    user = required("STORY_CODEX_USER")
+    binary = Path(required("STORY_CODEX_BIN"))
+    if user != "foundry-coder" or binary != Path("/opt/foundry-codex/node_modules/.bin/codex"):
+        raise ValueError("Invalid native Codex runtime")
+    subprocess.run(["setfacl", "-R", "-m", f"u:{user}:rwX", str(candidate)], check=True)
+    # Keep runner access to files created by the coding account, including
+    # cleanup after execution. These ACLs apply only inside this temporary tree.
+    for path in (candidate, *[p for p in candidate.rglob("*") if p.is_dir()]):
+        subprocess.run(["setfacl", "-m", f"d:u:{os.getuid()}:rwX,d:u:{user}:rwX", str(path)], check=True)
+    return ["sudo", "-n", "--preserve-env=PATH,CI,LANG,FOUNDRY_API_KEY", "-H", "-u", user, str(binary)]
 
 
 def parse_agent_result(engine, output):
@@ -376,49 +381,42 @@ def parse_agent_result(engine, output):
 
 def probe_codex_runtime(candidate):
     """Test the actual CLI's workspace sandbox without credentials or a model."""
-    name = f"story-sandbox-probe-{os.getpid()}"
-    image = os.environ.get("STORY_AGENT_IMAGE", "foundry-story-agent:local")
-    capabilities = agent_container(candidate, name, "codex") + ["--network", "none", image,
-        "sh", "-c", "awk '/^CapEff:/ {print $2}' /proc/self/status"]
-    try:
-        code, output = process(capabilities, candidate, timeout=30)
-        if code or output.strip() != "0000000000000000":
-            raise AgentFailure("unexpected_effective_capabilities")
-    finally:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
-    command = agent_container(candidate, name, "codex") + ["--network", "none",
-        image,
-        "codex", "sandbox", "linux", "-c", 'sandbox_mode="workspace-write"', "--", "sh", "-c",
+    prefix = native_codex_prefix(candidate)
+    command = prefix + ["sandbox", "linux", "-c", 'sandbox_mode="workspace-write"', "--", "sh", "-c",
         'printf probe > .sandbox-probe && test "$(cat .sandbox-probe)" = probe && rm .sandbox-probe '
-        '&& if (printf forbidden > /home/node/outside-workspace-probe) 2>/dev/null; then exit 90; fi']
-    try:
-        code, output = process(command, candidate, timeout=30)
-        if code:
-            # This probe receives no credentials, model responses or repository
-            # contents. Its bounded runtime diagnostics are safe to display.
-            print("Codex sandbox capability probe failed:\n" + output[:2000], flush=True)
-            raise AgentFailure(failure_category(output))
-    finally:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
+        '&& if (printf forbidden > /home/foundry-coder/outside-workspace-probe) 2>/dev/null; then exit 90; fi']
+    environment = {k: os.environ[k] for k in ("PATH", "LANG") if k in os.environ}
+    environment["CI"] = "true"
+    code, output = process(command, candidate, environment, timeout=30)
+    if code:
+        # This probe receives no credentials, model responses or repository
+        # contents. Its bounded runtime diagnostics are safe to display.
+        print("Codex sandbox capability probe failed:\n" + output[:2000], flush=True)
+        raise AgentFailure("sandbox_boundary_failed" if code == 90 else failure_category(output))
 
 
 def run_agent(engine, candidate, prompt):
     environment = agent_environment(engine)
     image = os.environ.get("STORY_AGENT_IMAGE", "foundry-story-agent:local")
     name = f"story-agent-{os.getpid()}"
-    command = agent_container(candidate, name, engine)
-    # Do not forward the host environment wholesale. Docker supplies the image's
-    # HOME and PATH. Only the chosen provider's variables cross this boundary.
-    for key in environment:
-        if key.startswith(("ANTHROPIC_", "CLAUDE_", "FOUNDRY_")) or key == "CI":
-            command += ["--env", key]
-    command += [image, *agent_command(engine)]
+    native = engine == "codex" and bool(os.environ.get("STORY_CODEX_BIN"))
+    if native:
+        prefix = native_codex_prefix(candidate)
+        command = prefix + agent_command(engine)[1:]
+    else:
+        command = agent_container(candidate, name, engine)
+        # Docker supplies HOME and PATH. Forward only provider variables.
+        for key in environment:
+            if key.startswith(("ANTHROPIC_", "CLAUDE_", "FOUNDRY_")) or key == "CI":
+                command += ["--env", key]
+        command += [image, *agent_command(engine)]
     diagnostics = {}
     try:
         code, output = process(command, candidate, environment, prompt, timeout=480, separate_stderr=True,
                                diagnostics=diagnostics)
     finally:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
+        if not native:
+            subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
     if code:
         # Do not propagate CLI logs, which could contain credentials or source code.
         reason = failure_category(output)
