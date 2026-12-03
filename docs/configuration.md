@@ -6,7 +6,7 @@ Automate **Jira user story → changes in the target repository → a Codex mode
 
 The MVP targets small Python repositories. Its default `codex-api` adapter calls the deployed Codex model directly; optional `codex` and `claude` modes use their coding CLIs. You can try it without Jira: `stories/DEMO-1.yaml` supplies the same story data. CI does not call models. Foundry calls run only through the story implementation workflow, triggered manually or by a configured Jira event.
 
-Status: **MVP with offline validation; live implementation remains unverified**. Tests with a deterministic stand-in verify orchestration. Integration with an actual model deployment requires a separate live run.
+Status: **file-based MVP verified live with `codex-api` on 2026-12-03**. [Run 47181229025](https://github.com/JeanneBM/foundry-story-coder/actions/runs/47181229025) created [draft PR #6](https://github.com/JeanneBM/foundry-story-coder/pull/6) after 10 candidate tests and 7 trusted acceptance tests passed. Jira connectivity and successful optional CLI implementation remain unverified. See [validation evidence](../VALIDATION.md) for the run attempts and the separate PR CI status.
 
 ## Responsibilities
 
@@ -38,10 +38,10 @@ The direct API adapter parses and validates file changes on the trusted orchestr
 2. The example `stories/DEMO-1.yaml` already targets `JeanneBM/foundry-story-coder`. For another project, set its exact `OWNER/REPO`. The orchestrator checks this value and rejects stories targeting another repository.
 3. Deploy the chosen model in Foundry: Claude for Claude Code, or an Azure OpenAI model supporting the Responses API for Codex. Configure the **deployment name**, rather than an arbitrary model catalog name.
 4. Add the settings below under GitHub → Settings → Secrets and variables → Actions.
-5. Under Settings → Actions → General, allow GitHub Actions to create pull requests if this option is disabled.
+5. Under Settings → Actions → General, enable **Allow GitHub Actions to create and approve pull requests** if disabled. The workflow itself only creates draft PRs; it does not approve or merge them.
 6. In Actions, run **User story to pull request with Foundry** with `source=file`, `story=stories/DEMO-1.yaml`, and `engine=codex-api`. Run it from the default branch.
 
-The example story adds a percentage discount to `src/shop.py`. The baseline function intentionally has no discount support, giving the first run a real change to implement.
+The example story adds a percentage discount to `src/shop.py`; the original baseline has no discount support. After merging its implementation, use a new story for the next live run. Offline smoke tests always use the frozen pre-story project under `automation_tests/fixtures/baseline/`, independently of the current application.
 
 ### GitHub secrets
 
@@ -116,6 +116,8 @@ For multiple repositories, install the workflow in each repository and route the
 This starter supports small Python projects using standard-library `unittest`, without installing application dependencies. Other stacks require a trusted test image, a test runner, and changes to the file allowlist.
 
 Each successful run creates a separate PR. Avoid resubmitting a story while its previous PR remains open. The workflow serializes work within a repository; GitHub concurrency is not a durable queue for an arbitrary number of events.
+
+If implementation and verification pass but draft creation fails because Actions cannot create pull requests, enable the repository setting above and rerun **only the failed `publish` job**. It reuses the verified bundle without model inference. Do not start a fresh implementation just to retry publication. The bundle must still exist (seven-day artifact retention). Our demo recovered this way; see [validation evidence](../VALIDATION.md).
 
 A PR created with `GITHUB_TOKEN` may not trigger ordinary PR/push workflows. Candidate tests already run in the implementation job. If branch protection requires separate checks, publish with a GitHub App token and configure the required checks.
 

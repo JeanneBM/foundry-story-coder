@@ -1,5 +1,106 @@
 # Validation — 2026-12-03
 
+## Current live evidence
+
+The file-based MVP completed successfully on **2026-12-03**.
+[Workflow run 47181229025](https://github.com/JeanneBM/foundry-story-coder/actions/runs/47181229025)
+has conclusion `success`; its publisher created
+[draft PR #6](https://github.com/JeanneBM/foundry-story-coder/pull/6) as
+`github-actions[bot]`.
+
+| Observation | Result |
+| --- | --- |
+| Source | `stories/DEMO-1.yaml`; no live Jira instance used |
+| Engine | `codex-api`, direct Responses adapter; no Codex CLI execution |
+| Deployment | `story-coder-codex`, configured as GPT-5.1 Codex Mini in Microsoft Foundry |
+| Base commit | `5bd8ede2a8f1ad4b6a3e75faaf741fb107e5d144` |
+| Baseline | 3 application tests passed before inference |
+| Coding | 1 request; candidate passed on attempt 1 of at most 3 |
+| Candidate verification | 10 tests: 3 preserved original tests plus 7 generated tests |
+| Independent verification | 7 trusted acceptance tests outside the coding workspace |
+| Changes | `src/shop.py` and new `tests/test_shop_discount.py` |
+| Input tokens reported | 977; cached input 0 |
+| Output tokens reported | 1004, including 576 reasoning tokens |
+| Total tokens reported | 1981; reasoning is already included in output |
+| Generated commit | `cb41b2af2bc69d4c32789795bdb938fabb941660` |
+| Publication | Draft PR #6; no automatic merge or deployment |
+| Separate PR CI | [Run 47218907386](https://github.com/JeanneBM/foundry-story-coder/actions/runs/47218907386): `action_required`, no jobs executed when inspected |
+
+The independent suite checks discount arithmetic, compatibility with existing
+callers, empty orders, zero/full discounts, out-of-range discounts, and rejection
+of negative prices even with a full discount. Passing it supports these criteria
+for the tested inputs; it is not evidence of general autonomous programming ability.
+
+### Run attempts and recovery
+
+1. Attempt 1 stopped at baseline tests, before a model request. The captured
+   status does not establish the underlying runner failure. CI on the same base
+   commit passed, and the next attempt passed baseline verification.
+2. Attempt 2 generated and verified the implementation. Publication then failed:
+   `GitHub Actions is not permitted to create or approve pull requests`.
+   The verified changes had already been pushed to a separate branch.
+3. After the repository Actions setting was enabled, attempt 3 reran the publisher.
+   It downloaded the original verified artifact, revalidated it, and created
+   PR #6. It did not invoke the model again.
+
+The coding/verification step ran from 20:23:34 to 20:23:49 UTC; PR publication
+completed at 22:35:08 UTC after the permission-setting intervention. The short
+implementation-step duration excludes runner setup and the publication delay.
+
+### Evidence references
+
+- [Verified bundle, artifact 15770096472](https://github.com/JeanneBM/foundry-story-coder/actions/runs/47181229025/artifacts/15770096472):
+  `changes.json`, `report.md`, and sanitized `run.json`.
+- Verified artifact ZIP SHA-256:
+  `0b0519426f28ee082bf210b6634a38d54f34afb7be157983db1968485f80f8e4`.
+- [Execution status, artifact 15770276396](https://github.com/JeanneBM/foundry-story-coder/actions/runs/47181229025/artifacts/15770276396).
+- Successful publication job: `144655472865`.
+- [Main CI 47181229331](https://github.com/JeanneBM/foundry-story-coder/actions/runs/47181229331):
+  offline validation on the same base commit passed.
+
+Artifacts have seven-day retention. The summary and PR preserve the observed
+result after artifact expiry. Raw provider responses, reasoning text, credentials,
+and raw candidate test logs are not copied into this record. Token counts are
+provider-reported usage, not an invoice or a hard currency spending cap.
+
+### What remains unverified
+
+- Jira authentication, fetching a real issue, and a live Jira Automation trigger.
+- Successful live implementation using the optional Codex CLI or Claude Code.
+- Reliable performance across multiple stories, other repositories, or other stacks.
+- Separate PR CI execution: its observed result was `action_required`, not a pass.
+- Human acceptance review and merging the generated PR.
+
+## Post-publication CI fixture correction
+
+After approval, the separate PR CI ran its jobs. Unit/application tests passed,
+but container smoke failed with:
+`The unchanged application must fail the story acceptance suite`.
+It was checking the actual PR application, which now correctly implemented
+the discount story. This was an invalid negative-control assumption in the
+smoke test, rather than a failure of the generated discount implementation.
+
+A human-authored follow-up commit in PR #6 builds a disposable smoke-test project
+from `automation_tests/fixtures/baseline/`. It copies the trusted test harness,
+story and acceptance suite, and preserves both the negative acceptance control and
+the full deterministic coding/test/apply flow. It never resets the real
+application or copies its new tests into the pre-story fixture.
+
+Local verification passed 69 orchestration tests, 10 application tests and the
+7 trusted acceptance tests. The new regression simulates an already-implemented
+application and confirms the frozen fixture still passes its 3 baseline tests
+while failing the story acceptance suite (7 checks). Docker is unavailable locally;
+the [current PR checks](https://github.com/JeanneBM/foundry-story-coder/pull/6/checks)
+provide the container result. This correction makes zero model requests and
+does not change the original model-generated implementation or regression tests.
+
+## Historical checks and troubleshooting
+
+The sections below describe the state **at each earlier stage**. Statements that
+live implementation was unverified refer to those stages; the current evidence
+above supersedes that status.
+
+
 - 68 orchestration tests passed with `python -m unittest discover -s automation_tests -v`.
 - 3 baseline application tests passed with `python -m unittest discover -s tests -v`.
 - The example user story passed local schema/repository validation.
@@ -39,8 +140,8 @@ access to the temporary candidate tree only. This avoids nesting Bubblewrap insi
 Docker. Claude and candidate tests retain their existing container restrictions.
 The updated native probe must pass on GitHub Actions before another paid demo run.
 
-Successful live model implementation, automated PR publication, and live Jira
-authentication remain unverified. Model-free CI checks do not establish them.
+At that stage, successful live model implementation, automated PR publication,
+and live Jira authentication were unverified. Model-free CI checks did not establish them.
 
 ## Provider diagnosis after the second live run
 
@@ -55,7 +156,7 @@ The diagnostic addition is tested offline with mocked HTTP responses, including
 TPM/RPM throttling, shared capacity, billing quota, failed responses, redirects,
 connection failures, secret exclusion, a fixed 32-token output budget, and no retry.
 Preview mode makes zero network requests. No live diagnostic request was made while
-preparing this change. A successful live implementation and PR publication remain
+preparing this change. At that stage, a successful live implementation and PR publication remained
 unverified.
 
 ## Live access and edit-tool configuration
@@ -77,8 +178,8 @@ requires edits through that tool. An explicit deployment catalog now enables it.
 The actual pinned CLI parsed this catalog locally without a model request. The
 new CI protocol regression uses a local API stand-in to compare fallback versus
 explicit tool availability and verify a fixed native patch. No additional live
-model request was made while preparing this fix. Successful live story
-implementation and PR publication remain unverified.
+model request was made while preparing this fix. At that stage, successful live story
+implementation and PR publication remained unverified.
 
 The real-CLI protocol check also exposed process cleanup across the sudo UID
 boundary. Cleanup now signals only the invocation's own process group using the
@@ -103,5 +204,6 @@ Offline tests cover request construction, source inclusion, token/size bounds,
 throttling without retry, output limits, refusal handling, omission of reasoning
 from results, immutable baseline tests, file/path conflicts, and validation before
 writes. Container CI also exercises the adapter with the fixed implementation
-fixture and mocked API transport. A successful live API implementation and automatic
-PR publication still require a new `codex-api` run after merging this change.
+fixture and mocked API transport. At that stage, a successful live API implementation and automatic
+PR publication required a new `codex-api` run after merging the adapter. The
+current live evidence above records that subsequent run.
