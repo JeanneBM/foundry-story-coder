@@ -1,6 +1,6 @@
 # Validation — 2026-12-03
 
-- 56 orchestration tests passed with `python -m unittest discover -s automation_tests -v`.
+- 59 orchestration tests passed with `python -m unittest discover -s automation_tests -v`.
 - 3 baseline application tests passed with `python -m unittest discover -s tests -v`.
 - The example user story passed local schema/repository validation.
 - Both workflow YAML files parsed and their basic structure was checked.
@@ -79,3 +79,9 @@ new CI protocol regression uses a local API stand-in to compare fallback versus
 explicit tool availability and verify a fixed native patch. No additional live
 model request was made while preparing this fix. Successful live story
 implementation and PR publication remain unverified.
+
+The real-CLI protocol check also exposed process cleanup across the sudo UID
+boundary. Cleanup now signals only the invocation's own process group using the
+native launch authority when a direct signal is denied. Other subprocess cleanup
+does not elevate. Unit coverage includes the UID boundary and an already-exited
+group race; native behavior is checked by the same model-free CI protocol test.

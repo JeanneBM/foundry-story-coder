@@ -1,10 +1,11 @@
 import json
 import os
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import unittest
 
 from automation.codex_catalog import catalog_for
 from automation.story_coder import agent_command
+from automation.story_coder import terminate_process_group
 
 
 class CodexCatalogTests(unittest.TestCase):
@@ -36,3 +37,20 @@ class CodexCatalogTests(unittest.TestCase):
                "STORY_CODEX_CATALOG": "", "FOUNDRY_OPENAI_BASE_URL": "https://example.openai.azure.com/openai/v1"}
         with patch.dict(os.environ, env), self.assertRaises(ValueError):
             agent_command("codex")
+
+    def test_native_cleanup_targets_only_the_launched_process_group(self):
+        with patch("automation.story_coder.os.killpg", side_effect=PermissionError), \
+             patch("automation.story_coder.subprocess.run", return_value=Mock(returncode=0)) as run:
+            terminate_process_group(12345, native_worker=True)
+        self.assertEqual(run.call_args.args[0], ["sudo", "-n", "/bin/kill", "-KILL", "--", "-12345"])
+
+    def test_cleanup_race_with_an_already_exited_group_is_harmless(self):
+        with patch("automation.story_coder.os.killpg", side_effect=[PermissionError, ProcessLookupError]), \
+             patch("automation.story_coder.subprocess.run", return_value=Mock(returncode=1)):
+            terminate_process_group(12345, native_worker=True)
+
+    def test_unrelated_cleanup_does_not_elevate(self):
+        with patch("automation.story_coder.os.killpg", side_effect=PermissionError), \
+             patch("automation.story_coder.subprocess.run") as run, self.assertRaises(PermissionError):
+            terminate_process_group(12345)
+        run.assert_not_called()
