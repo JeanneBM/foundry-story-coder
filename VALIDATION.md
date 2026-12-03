@@ -1,6 +1,6 @@
 # Validation — 2026-12-03
 
-- 59 orchestration tests passed with `python -m unittest discover -s automation_tests -v`.
+- 68 orchestration tests passed with `python -m unittest discover -s automation_tests -v`.
 - 3 baseline application tests passed with `python -m unittest discover -s tests -v`.
 - The example user story passed local schema/repository validation.
 - Both workflow YAML files parsed and their basic structure was checked.
@@ -85,3 +85,23 @@ boundary. Cleanup now signals only the invocation's own process group using the
 native launch authority when a direct signal is denied. Other subprocess cleanup
 does not elevate. Unit coverage includes the UID boundary and an already-exited
 group race; native behavior is checked by the same model-free CI protocol test.
+
+## Bounded direct Codex API adapter
+
+[Run 47160122224](https://github.com/JeanneBM/foundry-story-coder/actions/runs/47160122224)
+used the merged edit-tool profile but still returned `requirements`. The profile
+fix addresses a verified CLI configuration defect; it did not establish the model's
+exact reason for requesting clarification or produce a successful implementation.
+
+The new default `codex-api` mode uses the same Foundry deployment with explicit
+source snapshots and structured file output. It skips CLI installation and tool
+execution, caps full request JSON at 32 KB and output at 4096 tokens, and makes no
+HTTP retries. At most three requests are possible through the existing repair loop.
+No live model request was made while preparing this adapter.
+
+Offline tests cover request construction, source inclusion, token/size bounds,
+throttling without retry, output limits, refusal handling, omission of reasoning
+from results, immutable baseline tests, file/path conflicts, and validation before
+writes. Container CI also exercises the adapter with the fixed implementation
+fixture and mocked API transport. A successful live API implementation and automatic
+PR publication still require a new `codex-api` run after merging this change.

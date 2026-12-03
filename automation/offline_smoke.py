@@ -1,13 +1,43 @@
 """Exercise real containers, bundle validation and apply without model access."""
+import ast
+from io import BytesIO
 import json
 import os
 from pathlib import Path
 import shutil
 import tempfile
+from unittest.mock import patch
 
+import codex_api
 import story_coder
 
 from story_coder import acceptance_suite, apply_bundle, implement, load_story, test_candidate
+
+
+def api_stand_in(root):
+    # Reuse the fixed CLI fixture's literal file contents without executing it.
+    tree = ast.parse((root / "automation_tests/fixtures/fake_agent.py").read_text())
+    files = []
+    for node in tree.body:
+        call = node.value if isinstance(node, ast.Expr) else None
+        if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                and call.func.attr == "write_text" and isinstance(call.func.value, ast.Call)):
+            files.append({"path": ast.literal_eval(call.func.value.args[0]), "content": ast.literal_eval(call.args[0])})
+    assert len(files) == 2
+    payload = {"status": "completed", "usage": {"input_tokens": 0, "output_tokens": 0}, "output": [
+        {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": json.dumps({
+            "outcome": "proposed", "blocker": "none", "files": files})}]}]}
+    class Response(BytesIO):
+        code = 200
+        headers = {}
+    class Opener:
+        def open(self, request, timeout):
+            body = json.loads(request.data)
+            assert body["max_output_tokens"] == 4096
+            assert "tools" not in body
+            assert "src/shop.py" in json.loads(body["input"])["files"]
+            return Response(json.dumps(payload).encode())
+    return Opener()
 
 
 def main():
@@ -31,8 +61,9 @@ def main():
         return passed, log
     story_coder.test_candidate = fixture_test_candidate
     results = []
-    for engine in ("claude", "codex"):
-        with tempfile.TemporaryDirectory(prefix="story-smoke-") as temporary:
+    for engine in ("claude", "codex", "codex-api"):
+        with tempfile.TemporaryDirectory(prefix="story-smoke-") as temporary, \
+             patch.object(codex_api, "build_opener", return_value=api_stand_in(root)):
             work = Path(temporary)
             original = (root / "src/shop.py").read_text()
             value = implement(root, work / "output", story, engine)

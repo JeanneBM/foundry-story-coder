@@ -1,4 +1,4 @@
-"""Jira/fixture -> Claude Code or Codex on Foundry -> tested change bundle.
+"""Jira/file -> Foundry coding engine -> tested change bundle.
 
 Only this trusted orchestrator runs on the host. Candidate tests run in Docker.
 The publisher never executes candidate code.
@@ -496,6 +496,61 @@ def record_run(output, run, state, **values):
     (output / "run.json").write_text(json.dumps(run, indent=2), encoding="utf-8")
 
 
+def apply_api_files(candidate, before, files):
+    """Validate the entire response before writing into the disposable candidate."""
+    if not 1 <= len(files) <= MAX_FILES:
+        raise ValueError("Expected between 1 and 20 generated files")
+    seen = set()
+    total = 0
+    for item in files:
+        if not isinstance(item, dict) or set(item) != {"path", "content"}:
+            raise ValueError("Invalid generated file")
+        name, content = item["path"], item["content"]
+        checked_path(name)
+        if name in seen or not isinstance(content, str) or len(content.encode()) > MAX_FILE:
+            raise ValueError("Duplicate path or invalid generated content")
+        seen.add(name)
+        total += len(content.encode())
+        if name.startswith("tests/") and name in before and content != before[name]:
+            raise ValueError("Existing regression tests must remain unchanged")
+        path = candidate / name
+        if any(p.is_symlink() for p in (path, *path.parents)):
+            raise ValueError("Symlink in generated destination")
+        if path.exists() and not path.is_file():
+            raise ValueError("Generated destination is not a file")
+        if any(p.exists() and not p.is_dir() for p in path.parents):
+            raise ValueError("Generated parent is not a directory")
+    if total > MAX_BUNDLE:
+        raise ValueError("Generated change set is too large")
+    if any(parent.as_posix() in seen for name in seen for parent in PurePosixPath(name).parents):
+        raise ValueError("Generated file paths conflict with each other")
+    for item in files:
+        name = item["path"]
+        if name.startswith("tests/") and name in before:
+            continue
+        path = candidate / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(item["content"], encoding="utf-8")
+
+
+def run_codex_api(candidate, story, feedback, before):
+    if __package__:
+        from . import codex_api
+    else:
+        import codex_api
+    current = snapshot(candidate)
+    files = {name: content for name, content in current.items()
+             if name.startswith(("src/", "tests/")) and name.endswith(".py")}
+    key = agent_environment("codex")["FOUNDRY_API_KEY"]
+    try:
+        result = codex_api.request_changes(required("FOUNDRY_OPENAI_BASE_URL"), deployment_name("codex"), key,
+            story, files, [name for name in before if name.startswith("tests/")], feedback, current.get("AGENTS.md", ""))
+    except codex_api.ApiFailure as error:
+        raise AgentFailure(error.code, error.details) from None
+    apply_api_files(candidate, before, result["files"])
+    return result
+
+
 def implement(root, output, story, engine):
     output.mkdir(parents=True, exist_ok=True)
     if list(output.iterdir()):
@@ -505,6 +560,9 @@ def implement(root, output, story, engine):
         raise ValueError("Invalid execution kind")
     run = {"version": 1, "story_key": story["key"], "repository": story["repository"],
            "engine": engine, "execution_kind": execution_kind, "coding_sessions": 0, "events": []}
+    if engine == "codex-api":
+        run["model_limits"] = {"max_requests": 3, "max_output_tokens_per_request": 4096,
+                               "max_request_bytes": 32000, "automatic_http_retries": 0}
     record_run(output, run, "preflight")
     try:
         return implement_story(root, output, story, engine, run)
@@ -518,8 +576,12 @@ def implement(root, output, story, engine):
 def implement_story(root, output, story, engine, run):
     # Fail on missing/malformed provider configuration before building candidates
     # or pulling images. No paid API request is made by this validation.
-    agent_environment(engine)
-    agent_command(engine)
+    provider = "codex" if engine == "codex-api" else engine
+    agent_environment(provider)
+    if engine == "codex-api":
+        https_url(required("FOUNDRY_OPENAI_BASE_URL"), "/openai/v1")
+    else:
+        agent_command(engine)
     harness = root / "automation/test_runner.py"
     acceptance = acceptance_suite(root, story["key"])
     image = os.environ.get("STORY_TEST_IMAGE", "python:3.12-slim")
@@ -555,7 +617,8 @@ def implement_story(root, output, story, engine, run):
         attempts = []
         for number in range(1, 4):
             record_run(output, run, "coding", coding_sessions=number)
-            result = run_agent(engine, candidate, prompt_for(story, feedback, engine))
+            result = (run_codex_api(candidate, story, feedback, before) if engine == "codex-api"
+                      else run_agent(engine, candidate, prompt_for(story, feedback, engine)))
             if isinstance(result, dict):
                 usage = result.get("diagnostics", {}).get("usage", {})
                 totals = run.setdefault("reported_model_usage", {})
@@ -640,7 +703,7 @@ def main():
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--source", choices=("file", "fixture", "jira"), default="file")
     parser.add_argument("--story", default="stories/DEMO-1.yaml")
-    parser.add_argument("--engine", choices=("claude", "codex"), default="codex")
+    parser.add_argument("--engine", choices=("codex-api", "claude", "codex"), default="codex-api")
     parser.add_argument("--output", type=Path, default=Path("out"))
     parser.add_argument("--require-live", action="store_true", help="Reject bundles from deterministic offline runs")
     args = parser.parse_args()

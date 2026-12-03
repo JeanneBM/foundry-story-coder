@@ -2,11 +2,11 @@
 
 [![Offline tests](https://github.com/JeanneBM/foundry-story-coder/actions/workflows/ci.yml/badge.svg)](https://github.com/JeanneBM/foundry-story-coder/actions/workflows/ci.yml)
 
-Automate **Jira user story → changes in the target repository → Claude Code or Codex with a model deployed in Microsoft Foundry → tests → draft pull request**.
+Automate **Jira user story → changes in the target repository → a Codex model deployed in Microsoft Foundry → tests → draft pull request**.
 
-The MVP targets Python repositories and includes CLI adapters for both coding agents. You can try it without Jira: `stories/DEMO-1.yaml` supplies the same story data. CI does not call models. Foundry calls run only through the story implementation workflow, triggered manually or by a configured Jira event.
+The MVP targets small Python repositories. Its default `codex-api` adapter calls the deployed Codex model directly; optional `codex` and `claude` modes use their coding CLIs. You can try it without Jira: `stories/DEMO-1.yaml` supplies the same story data. CI does not call models. Foundry calls run only through the story implementation workflow, triggered manually or by a configured Jira event.
 
-Status: **MVP requiring Foundry configuration**. Tests with a deterministic stand-in verify orchestration. Integration with an actual model deployment requires a separate live run.
+Status: **MVP with offline validation; live implementation remains unverified**. Tests with a deterministic stand-in verify orchestration. Integration with an actual model deployment requires a separate live run.
 
 ## Responsibilities
 
@@ -14,7 +14,8 @@ Status: **MVP requiring Foundry configuration**. Tests with a deterministic stan
 | --- | --- |
 | Jira Cloud | Story title, description, acceptance criteria, and repository identifier |
 | GitHub Actions | Fetch the story, run the coding process, verify changes, and publish the PR |
-| Claude Code / Codex CLI | Read code, implement changes, add tests, and fix failures |
+| Codex Responses adapter | Supply source snapshots, validate generated file changes, and use test feedback for repairs |
+| Optional coding CLIs | Inspect and edit the disposable workspace using CLI tools |
 | Microsoft Foundry | Serve the deployed model and account for its usage |
 | Reviewer | Check acceptance criteria and decide whether to merge |
 
@@ -22,14 +23,14 @@ Status: **MVP requiring Foundry configuration**. Tests with a deterministic stan
 flowchart TD
   J["Jira: story and repository"] --> W["GitHub Actions"]
   Y["Story fixture"] --> W
-  W --> A["Claude Code or Codex"]
+  W --> A["Codex source-to-files adapter"]
   A <--> F["Model in Microsoft Foundry"]
   A --> T["Containerized tests"]
   T -->|"Failure: up to 2 repairs"| A
   T -->|"Success"| P["Draft pull request"]
 ```
 
-Codex runs under a dedicated unprivileged account on a GitHub runner with its native workspace sandbox. Claude runs in a container. Foundry serves the model. This implementation does not provision a Foundry Agent Service agent or require a separate planning model or orchestration agent.
+The direct API adapter parses and validates file changes on the trusted orchestrator; it gives the model no tools, shell, or credentials in its prompt. The optional Codex CLI runs under a dedicated unprivileged account with its native workspace sandbox. Claude Code runs in a container. Foundry serves the model. This implementation does not provision a Foundry Agent Service agent or require a separate planning model or orchestration agent.
 
 ## First run without Jira
 
@@ -38,7 +39,7 @@ Codex runs under a dedicated unprivileged account on a GitHub runner with its na
 3. Deploy the chosen model in Foundry: Claude for Claude Code, or an Azure OpenAI model supporting the Responses API for Codex. Configure the **deployment name**, rather than an arbitrary model catalog name.
 4. Add the settings below under GitHub → Settings → Secrets and variables → Actions.
 5. Under Settings → Actions → General, allow GitHub Actions to create pull requests if this option is disabled.
-6. In Actions, run **User story to pull request with Foundry** with `source=file`, `story=stories/DEMO-1.yaml`, and `engine=claude` or `codex`. Run it from the default branch.
+6. In Actions, run **User story to pull request with Foundry** with `source=file`, `story=stories/DEMO-1.yaml`, and `engine=codex-api`. Run it from the default branch.
 
 The example story adds a percentage discount to `src/shop.py`. The baseline function intentionally has no discount support, giving the first run a real change to implement.
 
@@ -50,18 +51,18 @@ The example story adds a percentage discount to `src/shop.py`. The baseline func
 | `JIRA_EMAIL` | Jira service account email; needed only when connecting Jira |
 | `JIRA_API_TOKEN` | API token for that account; needed only when connecting Jira |
 
-Set `FOUNDRY_API_KEY` for a shared resource, or set `FOUNDRY_CLAUDE_API_KEY` and `FOUNDRY_CODEX_API_KEY` for separate resources. An engine-specific key takes precedence. The coding process can access its model credential.
+Set `FOUNDRY_API_KEY` for a shared resource, or set `FOUNDRY_CLAUDE_API_KEY` and `FOUNDRY_CODEX_API_KEY` for separate resources. An engine-specific key takes precedence. The trusted API client uses the selected model credential for authentication. CLI modes forward that credential to their isolated coding process.
 
 ### GitHub variables
 
-| Name | Claude Code | Codex |
+| Name | Claude Code | Codex API / CLI |
 | --- | --- | --- |
 | `FOUNDRY_RESOURCE` | Resource name only, for example `my-foundry` | Unused |
 | `FOUNDRY_CLAUDE_DEPLOYMENT` | Claude deployment name | Unused |
 | `FOUNDRY_OPENAI_BASE_URL` | Unused | `https://RESOURCE.openai.azure.com/openai/v1` |
 | `FOUNDRY_CODEX_DEPLOYMENT` | Unused | Deployment name compatible with Codex and the Responses API |
 
-The Claude adapter sets `CLAUDE_CODE_USE_FOUNDRY=1` and the Foundry authentication and model variables. The Codex adapter configures the `azure` provider, `wire_api="responses"`, and the Azure endpoint. Neither adapter configures a fallback to the direct Anthropic or OpenAI API.
+The Claude adapter sets `CLAUDE_CODE_USE_FOUNDRY=1` and the Foundry authentication and model variables. The Codex CLI adapter configures the `azure` provider, `wire_api="responses"`, and the Azure endpoint. Neither adapter configures a fallback to the direct Anthropic or OpenAI API.
 
 Claude availability depends on the region and subscription type. Check deployment availability and quotas in your Foundry resource. Deployments from other projects are not assumed to be available here.
 
@@ -96,7 +97,7 @@ Content-Type: application/json
 }
 ```
 
-Use a GitHub App token or a token restricted to the target repository with the permissions required for repository dispatch. The webhook carries neither the prompt nor Foundry credentials: the workflow fetches the current story from Jira. Automatic dispatch uses the GitHub variable `STORY_CODING_ENGINE=claude` or `codex`, defaulting to `codex`. Manual runs let you choose either engine.
+Use a GitHub App token or a token restricted to the target repository with the permissions required for repository dispatch. The webhook carries neither the prompt nor Foundry credentials: the workflow fetches the current story from Jira. Automatic dispatch uses the GitHub variable `STORY_CODING_ENGINE=codex-api`, `codex`, or `claude`, defaulting to `codex-api`. Manual runs let you choose any of these engines.
 
 For multiple repositories, install the workflow in each repository and route the Jira rule to the repository identified by the story field. This starter handles one target repository per run and does not include a central cross-repository router.
 
@@ -105,7 +106,7 @@ For multiple repositories, install the workflow in each repository and route the
 - Codex uses its native Linux workspace sandbox under the dedicated `foundry-coder` account, which has no sudo or Docker permissions. ACLs grant access only to the temporary candidate tree. A credential-free probe checks workspace read/write access and rejects a write to the account home before any model call. No unrestricted sandbox fallback is used.
 - Story acceptance tests under `acceptance/STORY-KEY/` run from a separate read-only mount. A failed configured suite blocks PR publication.
 - Existing tests must pass first. A failing baseline stops execution before any model call.
-- One initial implementation and up to two repairs based on test results. Each coding session has an eight-minute timeout; Claude also has a 20-turn limit. These limits bound execution, not the monetary cost.
+- One initial implementation and up to two repairs based on test results. CLI coding sessions have an eight-minute timeout; Claude also has a 20-turn limit. Direct API calls use a 90-second network timeout. These limits bound execution, not the monetary cost.
 - Changes are restricted to `.py` files under `src/` and `tests/`. Existing tests must remain unchanged, and a new test file is required. File deletion is disabled.
 - Coding receives only the selected model credential. GitHub and Jira tokens are excluded. Claude runs in a read-only container with file tools only. Codex runs as a separate user with the `workspace-write` sandbox; a sandbox failure stops execution. Candidate tests remain in a separate read-only container.
 - Tests run in a separate container without network access, credentials, or write access to the code. Empty test suites and skipped tests do not pass the gate.
@@ -119,6 +120,42 @@ Each successful run creates a separate PR. Avoid resubmitting a story while its 
 A PR created with `GITHUB_TOKEN` may not trigger ordinary PR/push workflows. Candidate tests already run in the implementation job. If branch protection requires separate checks, publish with a GitHub App token and configure the required checks.
 
 Base images and actions currently use tags. Pin them to approved digests/SHAs before organizational deployment. CLI versions are pinned in `automation/Dockerfile` and `automation/setup-codex-runtime.sh`. The first live integration run must verify them against the chosen deployment and the runner's sandbox.
+
+## Default direct Codex adapter
+
+Use `engine=codex-api` with the existing `FOUNDRY_OPENAI_BASE_URL`,
+`FOUNDRY_CODEX_DEPLOYMENT`, and `FOUNDRY_CODEX_API_KEY` settings. It uses the same
+Codex model deployment as the CLI. This mode does not install or launch Codex CLI.
+
+Each request contains the story, Python source/test snapshots, the names of the
+protected baseline tests, project guidance, and the last 4000 characters of test
+feedback. The model returns strict JSON containing complete changed file contents.
+It has no execution tools. The trusted orchestrator validates the complete change
+set before writing into the disposable candidate. Path escapes, duplicate paths,
+file/directory conflicts, non-Python destinations, and changes to baseline tests
+are rejected. Existing baseline tests remain protected across repair attempts;
+tests generated in an earlier attempt may be corrected.
+
+| Bound | Value |
+| --- | --- |
+| Full encoded request JSON | At most 32,000 UTF-8 bytes; rejected before inference if larger |
+| Generated output per request | At most 4096 tokens, including reasoning |
+| Requests per workflow run | At most 3: initial implementation plus two test-driven repairs |
+| Automatic HTTP retries / redirects | None |
+| Generated response body | At most 100,000 bytes |
+
+Provider failures, incomplete responses, refusals, malformed results, and blocked
+requirements stop the run; they are not automatically retried. A failed test suite
+may trigger the next bounded repair request. These limits are recorded in `run.json`.
+They bound API traffic and generation, not a currency spending limit.
+
+The existing Docker regression and trusted acceptance tests, bundle validation,
+and separate publishing job apply to this mode too. Candidate code never runs in
+the credential-bearing API client. Raw model output and test logs are excluded
+from artifacts; verified source changes and sanitized usage/status are retained.
+
+The optional `codex` mode still uses the CLI and its profile below. Its live
+implementation has not succeeded, so the first MVP run should select `codex-api`.
 
 ## Explicit Codex tool profile
 
