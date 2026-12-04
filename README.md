@@ -29,7 +29,13 @@ smoke-test fixture; submitting it again can spend tokens on completed work.
 | Source | `file` |
 | Story | Path to a new story YAML file committed under `stories/` |
 | Engine | `codex-api` |
-| Branch | Branch containing the new story and the code to change |
+| Branch | `main` (the repository default branch) |
+
+Merge the new story YAML and any prerequisite code into `main` before starting
+the workflow, then select `main` as the run branch. The workflow only runs from
+the repository's default branch; selecting another branch skips implementation
+and publication. This restriction keeps credential-bearing execution on reviewed
+workflow code.
 
 For Jira, configure the adapter, then use `source=jira` and an issue key, or the
 `jira-story-ready` event. Live Jira connectivity has not been verified.

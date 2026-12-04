@@ -92,9 +92,9 @@ application or copies its new tests into the pre-story fixture.
 Local verification passed 69 orchestration tests, 10 application tests and the
 7 trusted acceptance tests. The new regression simulates an already-implemented
 application and confirms the frozen fixture still passes its 3 baseline tests
-while failing the story acceptance suite (7 checks). Docker is unavailable locally;
-the [current PR checks](https://github.com/JeanneBM/foundry-story-coder/pull/6/checks)
-provide the container result. This correction makes zero model requests and
+while failing the story acceptance suite (7 checks). Container verification passed
+in [PR CI run 47223621716](https://github.com/JeanneBM/foundry-story-coder/actions/runs/47223621716)
+before PR #6 was merged. This correction made zero model requests and
 does not change the original model-generated implementation or regression tests.
 
 ## Test-marker stream correction — 2026-12-04

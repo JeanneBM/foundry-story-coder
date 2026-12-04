@@ -35,11 +35,11 @@ The direct API adapter parses and validates file changes on the trusted orchestr
 ## First run without Jira
 
 1. Use this repository, or copy its workflow and automation into another Python project.
-2. Add a new, unimplemented story YAML file under `stories/`, using `stories/DEMO-1.yaml` as a format reference. DEMO-1 is already implemented on `main`; another submission can spend tokens on completed work. Set the exact target `OWNER/REPO`; the orchestrator rejects stories targeting a different repository.
+2. Add a new, unimplemented story YAML file under `stories/`, using `stories/DEMO-1.yaml` as a format reference, and merge it into the default branch (`main` in this repository) before starting implementation. Merge any prerequisite code there as well. DEMO-1 is already implemented on `main`; another submission can spend tokens on completed work. Set the exact target `OWNER/REPO`; the orchestrator rejects stories targeting a different repository.
 3. Deploy the chosen model in Foundry: Claude for Claude Code, or an Azure OpenAI model supporting the Responses API for Codex. Configure the **deployment name**, rather than an arbitrary model catalog name.
 4. Add the settings below under GitHub → Settings → Secrets and variables → Actions.
 5. Under Settings → Actions → General, enable **Allow GitHub Actions to create and approve pull requests** if disabled. The workflow itself only creates draft PRs; it does not approve or merge them.
-6. In Actions, run **User story to pull request with Foundry** with `source=file`, the path to your new story, and `engine=codex-api`. Select the branch containing that story and its target code. The built-in publisher targets the default branch.
+6. In Actions, run **User story to pull request with Foundry** with `source=file`, the path to your new story, and `engine=codex-api`. Select the default branch (`main` here) as the run branch. Runs from another branch skip implementation and publication: the default-branch guard keeps access to credentials restricted to trusted workflow code. The built-in publisher also targets the default branch.
 
 The example story adds a percentage discount to `src/shop.py`; the original baseline has no discount support. After merging its implementation, use a new story for the next live run. Offline smoke tests always use the frozen pre-story project under `automation_tests/fixtures/baseline/`, independently of the current application.
 
