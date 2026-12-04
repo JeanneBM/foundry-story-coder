@@ -15,6 +15,43 @@ Turn a user story into a tested draft pull request using a **Codex model deploye
 
 The coding agent cannot edit existing regression tests, workflows, the orchestrator, or the trusted acceptance suite. Merging remains a review decision.
 
+## Message and data flow
+
+The default `codex-api` path uses these requests and responses. A manual run on
+`main` starts the implementation job. Dashed arrows show optional Jira
+integration, which has not been verified against a live Jira instance.
+
+```mermaid
+flowchart TD
+    Y["Story YAML on main"]
+    J["Jira Cloud and Automation"]
+    I["GitHub Actions: implement"]
+    F["Codex model in Microsoft Foundry"]
+    T["Isolated Docker tests"]
+    P["GitHub Actions: publish"]
+    G["GitHub: draft PR for human review"]
+
+    Y -->|"Read story, criteria and target repo"| I
+    J -.->|"Optional trigger: repository_dispatch"| I
+    I -.->|"Optional Jira REST: GET issue"| J
+    J -.->|"Story, criteria and target repo"| I
+
+    I -->|"Responses API: story, source and feedback"| F
+    F -->|"Structured JSON file proposals"| I
+
+    I -->|"Read-only code mount and test command"| T
+    T -->|"Pass or fail, test counts and feedback"| I
+
+    I -->|"Only after verification: verified-story artifact"| P
+    P -->|"Revalidate bundle, push branch and create PR"| G
+```
+
+Baseline tests must pass before the first Foundry request. The implement job
+validates model-proposed files before applying them to a disposable candidate.
+Failed candidate checks feed the next request, with at most two repairs.
+Only a verified bundle reaches the separate publish job. Tests run without
+network access or credentials; merging the draft PR remains a human decision.
+
 ## Run the MVP
 
 Configure one engine using [Configuration](docs/configuration.md), then open the
