@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "story_key": "DEMO-1",
+  "repository": "JeanneBM/foundry-story-coder",
+  "engine": "codex-api",
+  "execution_kind": "live",
+  "coding_sessions": 1,
+  "events": [
+    {
+      "state": "preflight",
+      "time": "2026-12-03T20:23:34.805306+00:00"
+    },
+    {
+      "state": "baseline",
+      "time": "2026-12-03T20:23:36.958294+00:00"
+    },
+    {
+      "state": "baseline_passed",
+      "time": "2026-12-03T20:23:38.176315+00:00"
+    },
+    {
+      "state": "coding",
+      "time": "2026-12-03T20:23:38.176725+00:00"
+    },
+    {
+      "state": "verifying",
+      "time": "2026-12-03T20:23:49.051728+00:00"
+    },
+    {
+      "state": "verified",
+      "time": "2026-12-03T20:23:49.467679+00:00"
+    }
+  ],
+  "model_limits": {
+    "max_requests": 3,
+    "max_output_tokens_per_request": 4096,
+    "max_request_bytes": 32000,
+    "automatic_http_retries": 0
+  },
+  "status": "verified",
+  "baseline_tests": 3,
+  "reported_model_usage": {
+    "input_tokens": 977,
+    "output_tokens": 1004,
+    "total_tokens": 1981,
+    "cached_input_tokens": 0,
+    "reasoning_tokens": 576
+  },
+  "candidate_tests": 10,
+  "acceptance_tests": 7,
+  "acceptance_status": "passed",
+  "changed_files": 2
+}

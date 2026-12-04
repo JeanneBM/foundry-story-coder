@@ -6,7 +6,7 @@ Automate **Jira user story → changes in the target repository → a Codex mode
 
 The MVP targets small Python repositories. Its default `codex-api` adapter calls the deployed Codex model directly; optional `codex` and `claude` modes use their coding CLIs. You can try it without Jira: `stories/DEMO-1.yaml` supplies the same story data. CI does not call models. Foundry calls run only through the story implementation workflow, triggered manually or by a configured Jira event.
 
-Status: **file-based MVP verified live with `codex-api` on 2026-12-03**. [Run 47181229025](https://github.com/JeanneBM/foundry-story-coder/actions/runs/47181229025) created [draft PR #6](https://github.com/JeanneBM/foundry-story-coder/pull/6) after 10 candidate tests and 7 trusted acceptance tests passed. Jira connectivity and successful optional CLI implementation remain unverified. See [validation evidence](../VALIDATION.md) for the run attempts and the separate PR CI status.
+Status: **file-based MVP verified live with `codex-api` on 2026-12-03**. [Run 47181229025](https://github.com/JeanneBM/foundry-story-coder/actions/runs/47181229025) created [PR #6](https://github.com/JeanneBM/foundry-story-coder/pull/6) as a draft after 10 candidate tests and 7 trusted acceptance tests passed. That PR is now merged; its final unit/container CI passed. Jira connectivity and successful optional CLI implementation remain unverified. See [validation evidence](../VALIDATION.md) for the run attempts and the separate PR CI status.
 
 ## Responsibilities
 
@@ -35,11 +35,11 @@ The direct API adapter parses and validates file changes on the trusted orchestr
 ## First run without Jira
 
 1. Use this repository, or copy its workflow and automation into another Python project.
-2. The example `stories/DEMO-1.yaml` already targets `JeanneBM/foundry-story-coder`. For another project, set its exact `OWNER/REPO`. The orchestrator checks this value and rejects stories targeting another repository.
+2. Add a new, unimplemented story YAML file under `stories/`, using `stories/DEMO-1.yaml` as a format reference. DEMO-1 is already implemented on `main`; another submission can spend tokens on completed work. Set the exact target `OWNER/REPO`; the orchestrator rejects stories targeting a different repository.
 3. Deploy the chosen model in Foundry: Claude for Claude Code, or an Azure OpenAI model supporting the Responses API for Codex. Configure the **deployment name**, rather than an arbitrary model catalog name.
 4. Add the settings below under GitHub → Settings → Secrets and variables → Actions.
 5. Under Settings → Actions → General, enable **Allow GitHub Actions to create and approve pull requests** if disabled. The workflow itself only creates draft PRs; it does not approve or merge them.
-6. In Actions, run **User story to pull request with Foundry** with `source=file`, `story=stories/DEMO-1.yaml`, and `engine=codex-api`. Run it from the default branch.
+6. In Actions, run **User story to pull request with Foundry** with `source=file`, the path to your new story, and `engine=codex-api`. Select the branch containing that story and its target code. The built-in publisher targets the default branch.
 
 The example story adds a percentage discount to `src/shop.py`; the original baseline has no discount support. After merging its implementation, use a new story for the next live run. Offline smoke tests always use the frozen pre-story project under `automation_tests/fixtures/baseline/`, independently of the current application.
 

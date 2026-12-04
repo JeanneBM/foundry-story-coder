@@ -8,10 +8,13 @@ def run_suite(directory, marker):
     suite = unittest.TestLoader().discover(str(directory), pattern="test_*.py")
     if suite.countTestCases() == 0:
         raise SystemExit("No tests discovered")
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    # Docker transports stdout/stderr separately. Keep runner output and the
+    # machine-readable marker ordered on stdout so a marker cannot be spliced
+    # into a verbose stderr progress line when the streams are combined.
+    result = unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(suite)
     if not result.wasSuccessful() or result.skipped or result.expectedFailures:
         raise SystemExit(1)
-    print(f"{marker} count={result.testsRun}", flush=True)
+    print(f"\n{marker} count={result.testsRun}", flush=True)
     return result.testsRun
 
 

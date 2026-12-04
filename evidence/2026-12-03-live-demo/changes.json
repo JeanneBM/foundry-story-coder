@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "story": {
+    "key": "DEMO-1",
+    "repository": "JeanneBM/foundry-story-coder",
+    "title": "Add a percentage discount to the order total",
+    "description": "As a shop customer, I want my percentage discount applied to the order total.\nExtend src/shop.py: total(prices, discount_percent=0).\nKeep the existing behavior for callers that do not specify a discount.\nDo not round the return value; keep the arithmetic behavior of the current function.\n",
+    "acceptance_criteria": [
+      "total([100, 50], discount_percent=10) returns 135.",
+      "Omitting the discount returns the original total; an empty order returns 0.",
+      "A discount of 100 returns 0; a discount of 0 leaves the total unchanged.",
+      "Discounts below 0 or above 100 raise ValueError.",
+      "Negative prices still raise ValueError, even when the discount is 100."
+    ]
+  },
+  "engine": "codex-api",
+  "execution_kind": "live",
+  "verification": {
+    "baseline_tests": 3,
+    "candidate_tests": 10,
+    "acceptance_tests": 7,
+    "acceptance_status": "passed"
+  },
+  "base_sha": "5bd8ede2a8f1ad4b6a3e75faaf741fb107e5d144",
+  "attempts": [
+    {
+      "attempt": 1,
+      "tests_passed": true
+    }
+  ],
+  "files": [
+    {
+      "path": "src/shop.py",
+      "content": "def total(prices, discount_percent=0):\n    \"\"\"Return the order total. Negative prices are invalid.\"\"\"\n    if discount_percent < 0 or discount_percent > 100:\n        raise ValueError(\"Invalid discount percent\")\n    if any(price < 0 for price in prices):\n        raise ValueError(\"Negative price\")\n    subtotal = sum(prices)\n    if discount_percent == 0:\n        return subtotal\n    return subtotal * (1 - discount_percent / 100)\n",
+      "before_sha256": "26e1c4d4ea1f14b3eef1db7f41609e625953b496c0fcfc794ac4ffd6d5212ba7"
+    },
+    {
+      "path": "tests/test_shop_discount.py",
+      "content": "import unittest\n\nfrom src.shop import total\n\n\nclass TestShopDiscount(unittest.TestCase):\n    def test_percentage_discount_applied(self):\n        self.assertEqual(total([100, 50], discount_percent=10), 135)\n\n    def test_discount_zero_leaves_total(self):\n        self.assertEqual(total([20, 30], discount_percent=0), 50)\n\n    def test_discount_of_100_returns_zero(self):\n        self.assertEqual(total([60], discount_percent=100), 0)\n\n    def test_negative_discount_raises(self):\n        with self.assertRaises(ValueError):\n            total([50], discount_percent=-5)\n\n    def test_discount_above_100_raises(self):\n        with self.assertRaises(ValueError):\n            total([50], discount_percent=150)\n\n    def test_negative_price_still_invalid_with_full_discount(self):\n        with self.assertRaises(ValueError):\n            total([-1], discount_percent=100)\n\n    def test_empty_order_with_discount_returns_zero(self):\n        self.assertEqual(total([], discount_percent=40), 0)\n",
+      "before_sha256": null
+    }
+  ]
+}

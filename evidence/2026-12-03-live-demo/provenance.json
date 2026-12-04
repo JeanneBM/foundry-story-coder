@@ -1,0 +1,8 @@
+{
+  "workflow_run_id": 47181229025,
+  "artifact_id": 15770096472,
+  "original_zip_sha256": "0b0519426f28ee082bf210b6634a38d54f34afb7be157983db1968485f80f8e4",
+  "downloaded_on": "2026-12-04",
+  "original_retention_days": 7,
+  "note": "Verified source bundle and sanitized metadata only; no provider transcripts, reasoning text or credentials."
+}

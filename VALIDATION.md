@@ -1,12 +1,13 @@
-# Validation — 2026-12-03
+# Validation — updated 2026-12-04
 
 ## Current live evidence
 
 The file-based MVP completed successfully on **2026-12-03**.
 [Workflow run 47181229025](https://github.com/JeanneBM/foundry-story-coder/actions/runs/47181229025)
 has conclusion `success`; its publisher created
-[draft PR #6](https://github.com/JeanneBM/foundry-story-coder/pull/6) as
-`github-actions[bot]`.
+[PR #6](https://github.com/JeanneBM/foundry-story-coder/pull/6) as a draft authored by
+`github-actions[bot]`. It was merged into main on 2026-12-03 at 23:34:18 UTC
+(commit `6a29d6198a41aabb378112b9e50438c5c02cc54f`).
 
 | Observation | Result |
 | --- | --- |
@@ -23,8 +24,8 @@ has conclusion `success`; its publisher created
 | Output tokens reported | 1004, including 576 reasoning tokens |
 | Total tokens reported | 1981; reasoning is already included in output |
 | Generated commit | `cb41b2af2bc69d4c32789795bdb938fabb941660` |
-| Publication | Draft PR #6; no automatic merge or deployment |
-| Separate PR CI | [Run 47218907386](https://github.com/JeanneBM/foundry-story-coder/actions/runs/47218907386): `action_required`, no jobs executed when inspected |
+| Publication | Draft PR #6 created automatically, then merged by the repository owner; no automatic merge or deployment |
+| Final PR CI | [Run 47223621716](https://github.com/JeanneBM/foundry-story-coder/actions/runs/47223621716): unit and container-smoke jobs passed; a separate intermittent marker issue was later identified (see below) |
 
 The independent suite checks discount arithmetic, compatibility with existing
 callers, empty orders, zero/full discounts, out-of-range discounts, and rejection
@@ -58,8 +59,12 @@ implementation-step duration excludes runner setup and the publication delay.
 - [Main CI 47181229331](https://github.com/JeanneBM/foundry-story-coder/actions/runs/47181229331):
   offline validation on the same base commit passed.
 
-Artifacts have seven-day retention. The summary and PR preserve the observed
-result after artifact expiry. Raw provider responses, reasoning text, credentials,
+Artifacts have seven-day retention. The verified bundle was downloaded on
+2026-12-04 and checked against its original ZIP SHA-256. Its three original files
+are preserved under [evidence/2026-12-03-live-demo/](evidence/2026-12-03-live-demo/),
+with [provenance](evidence/2026-12-03-live-demo/provenance.json). Generated file
+contents were also compared with the merged implementation before preservation.
+This preserves the observed result after Actions artifact expiry. Raw provider responses, reasoning text, credentials,
 and raw candidate test logs are not copied into this record. Token counts are
 provider-reported usage, not an invoice or a hard currency spending cap.
 
@@ -68,8 +73,6 @@ provider-reported usage, not an invoice or a hard currency spending cap.
 - Jira authentication, fetching a real issue, and a live Jira Automation trigger.
 - Successful live implementation using the optional Codex CLI or Claude Code.
 - Reliable performance across multiple stories, other repositories, or other stacks.
-- Separate PR CI execution: its observed result was `action_required`, not a pass.
-- Human acceptance review and merging the generated PR.
 
 ## Post-publication CI fixture correction
 
@@ -93,6 +96,29 @@ while failing the story acceptance suite (7 checks). Docker is unavailable local
 the [current PR checks](https://github.com/JeanneBM/foundry-story-coder/pull/6/checks)
 provide the container result. This correction makes zero model requests and
 does not change the original model-generated implementation or regression tests.
+
+## Test-marker stream correction — 2026-12-04
+
+The original runner wrote unittest progress/results to stderr and its success
+marker to stdout. Docker transports these streams separately; merging them could
+place `STORY_TESTS_PASSED` within an unfinished verbose progress line. The
+orchestrator deliberately accepts a marker only as a complete line, so a passing
+suite could be classified as failed. This affects baseline and candidate checks:
+a false candidate failure could trigger an unnecessary bounded repair request.
+
+The runner now writes unittest output to stdout and prefixes each success marker
+with a newline. Empty, failing, skipped and expected-failure suites remain blocked;
+the orchestrator's strict marker parser is unchanged.
+
+Two deterministic regression tests cover stderr separation and a marker following
+unterminated output. Both tests fail against the previous runner and pass with
+the correction. Locally, 71 orchestration tests, 10 application tests and the
+7 trusted acceptance checks pass. Docker is unavailable in this execution
+environment; the PR container job validates the real `python:3.12-slim` path.
+No additional Foundry requests were made.
+
+The first live attempt's baseline failure could have this cause, but its raw test
+logs were not retained, so that retrospective attribution remains unproven.
 
 ## Historical checks and troubleshooting
 
