@@ -10,9 +10,8 @@ on:
         default: file
         required: true
       story:
-        description: Story file (stories/DEMO-1.yaml) or Jira key (APP-123)
+        description: Story file path (stories/APP-123.yaml) or Jira key (APP-123)
         type: string
-        default: stories/DEMO-1.yaml
         required: true
       engine:
         description: Coding agent using a model deployed in Foundry
