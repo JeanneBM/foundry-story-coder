@@ -17,16 +17,22 @@ The coding agent cannot edit existing regression tests, workflows, the orchestra
 
 ## Run the MVP
 
-Configure one engine using the settings in [Configuration](docs/configuration.md), then open the [implementation workflow](https://github.com/JeanneBM/foundry-story-coder/actions/workflows/story-to-pr.yml).
+Configure one engine using [Configuration](docs/configuration.md), then open the
+[implementation workflow](https://github.com/JeanneBM/foundry-story-coder/actions/workflows/story-to-pr.yml).
 
-| Input | First implementation run |
+**DEMO-1 is already implemented on `main`. Choose a new, unimplemented story for
+another live run.** The committed DEMO-1 story remains a reference and an offline
+smoke-test fixture; submitting it again can spend tokens on completed work.
+
+| Input | New implementation run |
 | --- | --- |
 | Source | `file` |
-| Story | `stories/DEMO-1.yaml` |
+| Story | Path to a new story YAML file committed under `stories/` |
 | Engine | `codex-api` |
-| Branch | `main` |
+| Branch | Branch containing the new story and the code to change |
 
-The workflow calls the selected Foundry deployment, generates code, runs the checks, and creates the PR. For Jira, use `source=jira` and the issue key, or trigger it through `jira-story-ready`.
+For Jira, configure the adapter, then use `source=jira` and an issue key, or the
+`jira-story-ready` event. Live Jira connectivity has not been verified.
 
 ## Demonstration story
 
@@ -56,8 +62,9 @@ An unsuccessful implementation produces no publishable change bundle. Production
 **A live file-story → Foundry Codex model → verified changes → automated draft PR flow succeeded on 2026-12-03.**
 
 [Run 47181229025](https://github.com/JeanneBM/foundry-story-coder/actions/runs/47181229025)
-created [draft PR #6](https://github.com/JeanneBM/foundry-story-coder/pull/6)
-as `github-actions[bot]`. The `codex-api` adapter implemented `DEMO-1` in one
+created [PR #6](https://github.com/JeanneBM/foundry-story-coder/pull/6)
+as a draft authored by `github-actions[bot]`. It was subsequently merged into
+`main` at commit `6a29d6198a41aabb378112b9e50438c5c02cc54f`. The `codex-api` adapter implemented `DEMO-1` in one
 model request: 10 candidate tests and 7 trusted acceptance tests passed. Existing
 regression tests were preserved. Reported usage was 977 input and 1004 output
 tokens (1981 total).
@@ -71,12 +78,16 @@ This demonstrates one small Python story. Live Jira connectivity and successful
 story implementation through the optional coding CLIs remain unverified. The
 separate PR CI initially required approval, then exposed a smoke-test assumption
 that the real application could never already satisfy the story. PR #6 also
-includes a separately prepared fix using the frozen pre-story fixture; see its current
-checks. The original model-generated code and tests are unchanged.
+includes a separately prepared fix using the frozen pre-story fixture. Its
+[final PR CI](https://github.com/JeanneBM/foundry-story-coder/actions/runs/47223621716)
+passed. An intermittent stdout/stderr marker race was subsequently identified;
+the runner now sends unittest output and success markers through stdout and
+starts markers on a new line. The original model-generated code and tests are unchanged.
 
 CI also exercises unit tests and deterministic container smoke checks without
 model calls or cloud credentials. See [validation evidence](VALIDATION.md) for
 the observed run, artifact IDs, limitations, and historical troubleshooting.
-An English [LinkedIn draft](docs/linkedin-demo-draft.md) describes the demo.
+The [preserved live bundle](evidence/2026-12-03-live-demo/run.json) records the
+verified result beyond the Actions artifact retention period.
 
 All repository content is maintained in English.
